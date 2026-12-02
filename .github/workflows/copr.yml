@@ -1,0 +1,35 @@
+name: Build and Publish to Copr
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+
+jobs:
+  publish-copr:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:45
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install RPM & Copr tools
+        run: dnf5 install -y copr-cli rpm-build rpmlint
+
+      - name: Lint spec file
+        run: rpmlint llamora-base.spec
+
+      - name: Build SRPM
+        run: |
+          mkdir -p ~/rpmbuild/{SOURCES,SRPMS}
+          cp -r scripts ~/rpmbuild/SOURCES/
+          rpmbuild -bs llamora-base.spec
+
+      - name: Submit to Copr
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          mkdir -p ~/.config
+          printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
+          copr-cli build --nowait llamora ~/rpmbuild/SRPMS/*.src.rpm
