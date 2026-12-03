@@ -145,6 +145,7 @@ Core dependencies, configuration files, and setup scripts for Llamora.
 {{{ git_dir_setup_macro }}}
 
 %build
+ls
 cd plugins/ksystemstats-llamacpp
 %cmake
 %cmake_build
@@ -173,10 +174,10 @@ if [ ! -f /var/lib/llamora/.initialized ]; then
 fi
 
 %files
-%dir %{_libexecdir}/llamora
-%{_libexecdir}/llamora/llamora-firstboot.sh
-%{_libdir}/qt6/plugins/ksystemstats/libksystemstats_plugin_llamacpp.so
-%{_libdir}/qt6/plugins/ksystemstats/metadata.json
+#%dir %{_libexecdir}/llamora
+#%{_libexecdir}/llamora/llamora-firstboot.sh
+#%{_libdir}/qt6/plugins/ksystemstats/libksystemstats_plugin_llamacpp.so
+#%{_libdir}/qt6/plugins/ksystemstats/metadata.json
 
 %changelog
 * Thu Dec 03 2026 - 0.1.0-2
