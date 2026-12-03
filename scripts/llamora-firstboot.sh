@@ -7,6 +7,8 @@ set -euo pipefail
 BASE_DIR="/var/lib/llamora"
 mkdir -p "${BASE_DIR}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 log() {
     echo "[llamora-firstboot] $*"
 }
@@ -51,6 +53,13 @@ main() {
         snapper -c root create -d "Initial Llamora snapshot" \
             && echo "Created initial snapper snapshot of /." \
             || echo "SNAPSHOT: snapper snapshot creation failed; continuing without it." >&2
+    fi
+
+    # 5. Configure zswap (best-effort; skip on systems where it doesn't apply)
+    if [ -x "${SCRIPT_DIR}/install-zswap.sh" ]; then
+        "${SCRIPT_DIR}/install-zswap.sh" \
+            && echo "Enabled zswap." \
+            || echo "ZSWAP: setup skipped or failed; continuing." >&2
     fi
 
     log "First-time setup complete"

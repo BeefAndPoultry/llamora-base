@@ -154,8 +154,9 @@ cd plugins/ksystemstats-llamacpp
 %install
 cd plugins/ksystemstats-llamacpp
 %cmake_install
-install -D -m 0755 %{_builddir}/%{name}-%{version}/scripts/llamora-firstboot.sh \
-    %{buildroot}%{_libexecdir}/llamora/llamora-firstboot.sh
+# Wildcard install of the whole scripts directory
+install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
+    %{_builddir}/%{name}-%{version}/scripts/*.sh
 install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/ksystemstats-llamacpp/llama-monitor.page \
     %{buildroot}/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 
@@ -177,7 +178,7 @@ fi
 
 %files
 %dir %{_libexecdir}/llamora
-%{_libexecdir}/llamora/llamora-firstboot.sh
+%{_libexecdir}/llamora/*.sh
 %{_libdir}/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so
 %{_libdir}/qt6/plugins/ksystemstats/metadata.json
 /etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
