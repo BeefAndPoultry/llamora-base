@@ -24,10 +24,12 @@ The plugin shows up in System Monitor under *Providers → llama.cpp Server*
 | Inference Router | Decode/s | `n_decode_total` delta (EMA ~2 s) | smoothed decode-call rate — stays stable across the bursty generation (the raw `predicted_tokens_seconds` gauge reads 0 during short bursts) |
 | Inference Router | Tokens | `llamacpp:tokens_predicted_total` | cumulative tokens predicted |
 
-The plugin ships into the image from the **source** in this folder; GitHub
-Actions compiles the `.so` and copies it into the image overlay at
-`root/usr/lib64/qt6/plugins/ksystemstats/` (see `.github/workflows/build.yml`).
-Do **not** commit a prebuilt binary.
+The plugin is built from the **source** in this folder. The `llamora-base`
+COPR RPM build compiles it from the SRPM and installs the `.so` plus
+`metadata.json` under `%{_libdir}/qt6/plugins/ksystemstats/`. The image build
+also compiles the plugin and copies it into the image overlay at
+`root/usr/lib64/qt6/plugins/ksystemstats/` (see the image repository's
+`.github/workflows/build.yml`). Do **not** commit a prebuilt binary.
 
 ## Why a plugin instead of curl in the panel widget?
 
@@ -79,7 +81,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-The result is `build/lib64/qt6/plugins/ksystemstats/libksystemstats_plugin_llamacpp.so`
+The result is `build/lib64/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so`
 plus `metadata.json` next to it. To install into the system plugin dir for a
 manual smoke test:
 

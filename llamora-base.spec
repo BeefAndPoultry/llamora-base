@@ -10,6 +10,7 @@ Source0:        {{{ git_dir_pack }}}
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
 BuildRequires:  extra-cmake-modules
+BuildRequires:  appstream
 BuildRequires:  qt6-qtbase-devel
 BuildRequires:  cmake(Qt6Core)
 BuildRequires:  cmake(Qt6Network)
@@ -146,7 +147,6 @@ Core dependencies, configuration files, and setup scripts for Llamora.
 tar -xzf %{SOURCE0} --strip-components=1
 
 %build
-ls
 cd plugins/ksystemstats-llamacpp
 %cmake
 %cmake_build
@@ -154,8 +154,7 @@ cd plugins/ksystemstats-llamacpp
 %install
 cd plugins/ksystemstats-llamacpp
 %cmake_install
-#install -D -m 0755 %{_builddir}/%{name}-%{version}/scripts/llamora-firstboot.sh \
-install -D -m 0755 %{_builddir}/scripts/llamora-firstboot.sh \
+install -D -m 0755 %{_builddir}/%{name}-%{version}/scripts/llamora-firstboot.sh \
     %{buildroot}%{_libexecdir}/llamora/llamora-firstboot.sh
 
 %post
@@ -175,15 +174,17 @@ if [ ! -f /var/lib/llamora/.initialized ]; then
 fi
 
 %files
-#%%dir %%{_libexecdir}/llamora
-#%%{_libexecdir}/llamora/llamora-firstboot.sh
-#%%{_libdir}/qt6/plugins/ksystemstats/libksystemstats_plugin_llamacpp.so
-#%%{_libdir}/qt6/plugins/ksystemstats/metadata.json
+%dir %{_libexecdir}/llamora
+%{_libexecdir}/llamora/llamora-firstboot.sh
+%{_libdir}/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so
+%{_libdir}/qt6/plugins/ksystemstats/metadata.json
 
 %changelog
 * Thu Dec 03 2026 - 0.1.0-2
 - Build and package the ksystemstats llama.cpp plugin from source
 - Leave firstboot initialization unmarked when setup fails
+- Fix the firstboot source path and package file manifest
+- Install the plugin beside its metadata using modern KDE install directories
 
 * Tue Dec 01 2026 - 0.1.0-1
 - Initial release with core dependencies and first-time setup script

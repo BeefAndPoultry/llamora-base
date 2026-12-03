@@ -6,7 +6,7 @@ Working notes for editing and verifying this plugin. Read alongside
 
 ## What this is
 
-Native C++ `ksystemstats` plugin (`libksystemstats_plugin_llamacpp.so`) that
+Native C++ `ksystemstats` plugin (`ksystemstats_plugin_llamacpp.so`) that
 feeds live telemetry from a **router-mode** `llama-server`. One source folder
 builds one `.so`; it is installed in-place, never committed.
 
@@ -38,7 +38,7 @@ cmake --build build -j
 ```
 
 Output (also where install copies it from):
-`build/lib64/qt6/plugins/ksystemstats/libksystemstats_plugin_llamacpp.so`
+`build/lib64/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so`
 with `metadata.json` beside it.
 
 A clean rebuild only when behavior/ABI changes:
@@ -63,7 +63,7 @@ setsid ksystemstats --remain </dev/null >/dev/null 2>&1 &
 ```
 
 Verify the file the daemon can see:
-`ls -l /usr/lib64/qt6/plugins/ksystemstats/libksystemstats_plugin_llamacpp.so`
+`ls -l /usr/lib64/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so`
 
 ## Configuration (no rebuild needed)
 

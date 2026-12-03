@@ -17,6 +17,10 @@ set(CMAKE_AUTOMOC ON)
 find_package(ECM REQUIRED NO_MODULE)
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${ECM_MODULE_PATH} ${ECM_PREFIX}/share/ECM/modules)
 
+# Use ECM's modern install variables and avoid conflicting GNU/legacy aliases.
+set(KDE_INSTALL_DIRS_NO_DEPRECATED ON)
+set(KDE_INSTALL_DIRS_NO_CMAKE_VARIABLES ON)
+
 include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
@@ -27,10 +31,9 @@ find_package(KF6 REQUIRED COMPONENTS CoreAddons I18n)
 find_package(KSysGuard REQUIRED)
 
 # ---- Plugin -----------------------------------------------------------------
-# kcoreaddons_add_plugin + KDECMakeSettings require CMAKE_LIBRARY_OUTPUT_DIRECTORY
-# to be defined (KDE projects set it via KDEInstallDirs); define an explicit
-# default so a plain `cmake ..` build works outside of a full KF6 project layout.
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${KDE_INSTALL_LIBDIR}/plugins")
+# Keep the plugin and its metadata in Qt's system-wide plugin directory.
+set(KDE_INSTALL_PLUGINDIR "${KDE_INSTALL_LIBDIR}/qt6/plugins")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${KDE_INSTALL_PLUGINDIR}")
 
 kcoreaddons_add_plugin(ksystemstats_plugin_llamacpp
     SOURCES
@@ -40,9 +43,8 @@ kcoreaddons_add_plugin(ksystemstats_plugin_llamacpp
 )
 
 # metadata.json must ship next to the compiled .so so KPluginFactory can open it
-# at runtime. The kcoreaddons plugin macro installs the .so under
-# <libdir>/qt6/plugins/ksystemstats, so copy the JSON to the same destination.
-set(LLMACPP_PLUGIN_DESTINATION "${KDE_INSTALL_LIBDIR}/qt6/plugins/ksystemstats")
+# at runtime.
+set(LLMACPP_PLUGIN_DESTINATION "${KDE_INSTALL_PLUGINDIR}/ksystemstats")
 
 target_link_libraries(ksystemstats_plugin_llamacpp
     PRIVATE
@@ -51,9 +53,8 @@ target_link_libraries(ksystemstats_plugin_llamacpp
         KF6::CoreAddons
         KF6::I18n
         KSysGuard::SystemStats)
-# The kcoreaddons plugin macro already emits an install rule for the .so under
-# lib64/qt6/plugins/ksystemstats; a downstream find_package() export set is not
-# needed here (no consumer in this repo), so skip install(EXPORT).
+# A downstream find_package() export set is not needed here (no consumer in
+# this repo), so skip install(EXPORT).
 
 install(FILES metadata.json
     DESTINATION "${LLMACPP_PLUGIN_DESTINATION}")
