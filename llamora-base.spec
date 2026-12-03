@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.0
+Version:        0.1.1
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -157,8 +157,15 @@ cd plugins/ksystemstats-llamacpp
 # Wildcard install of the whole scripts directory
 install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
     %{_builddir}/%{name}-%{version}/scripts/*.sh
+install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
+    %{_builddir}/%{name}-%{version}/scripts/*.py
 install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/ksystemstats-llamacpp/llama-monitor.page \
     %{buildroot}/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
+# llama.cpp inference server + its sysconfig, installed by llamora-base
+install -D -m 0644 %{_builddir}/%{name}-%{version}/services/llama-server.service \
+    %{buildroot}%{_sysconfdir}/systemd/system/llama-server.service
+install -D -m 0644 %{_builddir}/%{name}-%{version}/services/llama-server \
+    %{buildroot}%{_sysconfdir}/sysconfig/llama-server
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5
@@ -174,21 +181,34 @@ if [ ! -f /var/lib/llamora/.initialized ]; then
         echo "llamora-base: firstboot setup failed with status ${status}; it will be retried on a later package install" >&2
         exit "$status"
     fi
+else
+    # Run the per-release update hook on install/upgrade.
+    if ! %{_libexecdir}/llamora/llamora-update.sh; then
+        status=$?
+        echo "llamora-base: update script failed with status ${status}" >&2
+        exit "$status"
+    fi
 fi
 
 %files
 %dir %{_libexecdir}/llamora
 %{_libexecdir}/llamora/*.sh
+%{_libexecdir}/llamora/*.py
 %{_libdir}/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so
 %{_libdir}/qt6/plugins/ksystemstats/metadata.json
 /etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
+%{_sysconfdir}/systemd/system/llama-server.service
+%{_sysconfdir}/sysconfig/llama-server
 
 %changelog
-* Thu Dec 03 2026 - 0.1.0-2
+* Thu Dec 03 2026 - 0.1.1
+- Add per-release update hook (llamora-update.sh) executed on install/upgrade
+- Bump version to 0.1.1
 - Build and package the ksystemstats llama.cpp plugin from source
 - Leave firstboot initialization unmarked when setup fails
 - Fix the firstboot source path and package file manifest
 - Install the plugin beside its metadata using modern KDE install directories
+- Ship llama.cpp inference server (llama-server.service + sysconfig) and its helper scripts from llamora-base, and init them in llamora-firstboot.sh
 
 * Tue Dec 01 2026 - 0.1.0-1
 - Initial release with core dependencies and first-time setup script

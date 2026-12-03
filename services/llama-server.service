@@ -1,0 +1,33 @@
+[Unit]
+Description=llama.cpp Router Inference Server
+After=network-online.target systemd-udev-settle.service nvidia-persistenced.service
+Wants=network-online.target nvidia-persistenced.service
+ConditionFileIsExecutable=/usr/bin/llama-server
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=llama-cpp
+SupplementaryGroups=render video
+PrivateDevices=no
+CacheDirectory=llama-server
+Environment="XDG_CACHE_HOME=/var/cache/llama-server"
+ConfigurationDirectory=llama-cpp
+EnvironmentFile=-/etc/sysconfig/llama-server
+# Reduce CPU priority so the server does not starve the desktop of resources.
+Nice=19
+
+# (Re)generate models.ini from the host's RAM/VRAM specs as this dynamic user
+# (StateDirectory=/var/lib/llama-cpp is writable by it).
+ExecStartPre=/usr/bin/python3 /usr/libexec/llamora/llama-cpp-populate-models.py
+
+# 2. Runs as root (+) to sync /root/.pi/agent/ configs from the newly generated models.ini
+ExecStartPre=+/usr/libexec/llamora/pi-config-sync.py
+
+# Start llama-server via the launcher as the unprivileged dynamic user.
+ExecStart=/usr/libexec/llamora/llama-cpp-launcher.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
