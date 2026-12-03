@@ -14,10 +14,14 @@ Requires:       snapper
 Requires:       grub-btrfs
 Requires:       llama-cpp
 Requires:       btrfs-assistant
+Requires:       btrfsmaintenance
 Requires:       pi-coding-agent
+Requires:       flatpak
+Requires:       plasma-discover-flatpak
 
 Requires:       linux-firmware
 
+Requires:       mesa-vulkan-drivers
 Requires:       amd-gpu-firmware
 Requires:       intel-gpu-firmware
 Requires:       nvidia-gpu-firmware
@@ -39,6 +43,7 @@ Requires:       qcom-wwan-firmware
 Requires:       intel-audio-firmware
 Requires:       intel-vsc-firmware
 Requires:       intel-lpmd
+Requires:       intel-media-driver
 
 Requires:       amd-ucode-firmware
 Requires:       cirrus-audio-firmware
@@ -55,6 +60,7 @@ Requires:       netronome-firmware
 Requires:       qcom-accel-firmware
 Requires:       qcom-firmware
 Requires:       qed-firmware
+Requires:       alsa-sof-firmware
 
 Requires:       NetworkManager
 Requires:       NetworkManager-bluetooth
@@ -63,8 +69,57 @@ Requires:       usb_modeswitch
 Requires:       usb_modeswitch-data
 Requires:       thermald
 
+Requires:       bluedevil
 Requires:       hplip
+Requires:       ipp-usb
 Requires:       system-config-printer-udev
+Requires:       sane-backends
+Requires:       sane-backends-drivers-cameras
+Requires:       sane-backends-drivers-scanners
+
+Requires:       tpm2-tools
+Requires:       tpm2-tss-fapi
+Requires:       udev-hid-bpf
+
+Requires:       cups
+Requires:       7zip
+Requires:       dolphin-plugins
+Requires:       intel-mediasdk
+Requires:       intel-vpl-gpu-rt
+Requires:       plasma-discover-offline-updates
+
+Requires:       jack-audio-connection-kit
+Requires:       colord
+Requires:       colord-kde
+Requires:       dragon
+Requires:       elisa-player
+Requires:       vlc
+Requires:       kaffeine
+Requires:       ffmpegthumbs
+Requires:       gwenview
+Requires:       hplip
+Requires:       kde-gtk-config
+Requires:       kdeplasma-addons
+Requires:       kfind
+Requires:       khelpcenter
+Requires:       kio-admin
+Requires:       kjournald
+Requires:       kolourpaint
+Requires:       kwrite
+Requires:       okular
+Requires:       plasma-discover-notifier
+Requires:       plasma-drkonqi
+Requires:       plasma-print-manager
+Requires:       plymouth
+Requires:       samba
+Requires:       samba-client
+Requires:       samba-usershares
+Requires:       spectacle
+Requires:       system-config-printer-udev
+Requires:       systemd-oomd-defaults
+
+# Fonts
+Requires:       default-fonts
 
 %description
 Core dependencies, configuration files, and setup scripts for Llamora.
