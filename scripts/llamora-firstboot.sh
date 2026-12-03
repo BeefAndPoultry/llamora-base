@@ -13,7 +13,7 @@ log() {
     echo "[llamora-firstboot] $*"
 }
 
-snapper() {
+setup_snapper() {
     # 1. Configure Snapper for / (@root / root)
     if [ "$(findmnt -n -o FSTYPE /)" = "btrfs" ] && [ ! -f /etc/snapper/configs/root ]; then
         snapper --no-dbus -c root create-config /
@@ -146,7 +146,7 @@ create_shortcuts() {
 main() {
     log "Starting one-time Llamora setup"
 
-    snapper
+    setup_snapper
 
     # Configure zswap (best-effort; skip on systems where it doesn't apply)
     if [ -x "${SCRIPT_DIR}/install-zswap.sh" ]; then

@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.1
+Version:        0.1.2
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -222,6 +222,9 @@ fi
 %{_datadir}/kwin-scripts/kwin-bridge/contents/code/main.js
 
 %changelog
+* Thu Dec 03 2026 - 0.1.2
+- Fix snapper setup
+
 * Thu Dec 03 2026 - 0.1.1
 - Add per-release update hook (llamora-update.sh) executed on install/upgrade
 - Add the pi service-menu desktop entry (Open Pi Agent Here in Dolphin) from the llamora repo
