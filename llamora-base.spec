@@ -166,6 +166,18 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/services/llama-server.service
     %{buildroot}%{_sysconfdir}/systemd/system/llama-server.service
 install -D -m 0644 %{_builddir}/%{name}-%{version}/services/llama-server \
     %{buildroot}%{_sysconfdir}/sysconfig/llama-server
+# pi service-menu desktop entry (adds "Open Pi Agent Here" to Dolphin), installed by llamora-base
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi.desktop \
+    %{buildroot}%{_datadir}/kio/servicemenus/pi.desktop
+# Profile.d environment script for the agentic layer (installed by llamora-base)
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
+    %{buildroot}%{_sysconfdir}/profile.d/agentic.sh
+# pi-config-sync autostart entry; runs at KDE session login (installed by llamora-base)
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
+    %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
+# KWin bridge script package (KWin/Script), installed by llamora-base
+install -D -m 0644 -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge \
+    %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5
@@ -199,10 +211,19 @@ fi
 /etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 %{_sysconfdir}/systemd/system/llama-server.service
 %{_sysconfdir}/sysconfig/llama-server
+%{_datadir}/kio/servicemenus/pi.desktop
+%{_sysconfdir}/profile.d/agentic.sh
+%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
+%{_datadir}/kwin-scripts/kwin-bridge/README.md
+%{_datadir}/kwin-scripts/kwin-bridge/metadata.json
+%{_datadir}/kwin-scripts/kwin-bridge/contents/code/main.js
 
 %changelog
 * Thu Dec 03 2026 - 0.1.1
 - Add per-release update hook (llamora-update.sh) executed on install/upgrade
+- Add the pi service-menu desktop entry (Open Pi Agent Here in Dolphin) from the llamora repo
+- Add the agentic profile.d environment, pi-config-sync autostart entry and the KWin bridge script package from the llamora repo
+- Fix the pi-config-sync autostart Exec path to the installed /usr/libexec/llamora location
 - Bump version to 0.1.1
 - Build and package the ksystemstats llama.cpp plugin from source
 - Leave firstboot initialization unmarked when setup fails

@@ -54,18 +54,7 @@ snapper() {
     fi
 }
 
-main() {
-    log "Starting one-time Llamora setup"
-
-    snapper
-
-    # Configure zswap (best-effort; skip on systems where it doesn't apply)
-    if [ -x "${SCRIPT_DIR}/install-zswap.sh" ]; then
-        "${SCRIPT_DIR}/install-zswap.sh" \
-            && echo "Enabled zswap." \
-            || echo "ZSWAP: setup skipped or failed; continuing." >&2
-    fi
-
+llama() {
     # --- llama.cpp inference server --------------------------------------
     # Generate the API key *before* starting llama-server so the first launch
     # already requires it (the launcher reads /etc/llama-cpp/apikey). The server
@@ -109,6 +98,66 @@ main() {
     else
         echo "pi-config-sync.py missing; skipping pi agent config sync." >&2
     fi
+}
+
+create_user_desktop_shortcuts() {
+    # Place the same shortcuts on each existing user's ~/Desktop. First boot
+    # runs as root, so the freshly written .desktop files are root-owned; chown
+    # them to the user. Best-effort per user: skip anyone whose Desktop we can't
+    # populate or hand off so a single bad user never fails first boot.
+    for home in /home/*/; do
+        [ -d "${home}" ] || continue
+        user="$(basename "${home}")"
+        dest="${home}Desktop"
+        if "${SCRIPT_DIR}/create-shortcuts.sh" "${dest}"; then
+            # Files were written by root (inside this dir); hand ownership of the
+            # dir and everything inside it to the user (owner only, preserving any
+            # existing group).
+            if chown -R "${user}" "${dest}" 2>/dev/null; then
+                echo "Created desktop shortcuts for ${user}."
+            else
+                echo "CREATE-SHORTCUTS: chown failed for ${user}; files may be root-owned." >&2
+            fi
+        else
+            echo "CREATE-SHORTCUTS: failed for ${user}; skipping." >&2
+        fi
+    done
+}
+
+create_shortcuts() {
+    # Create the Llamora agentic desktop shortcuts for all users. The four
+    # .desktop files only make sense once the API key, server URL and agent that
+    # this machine generated exist, so we build them at first boot rather than
+    # shipping them in the image overlay. Best-effort: a failure here must not
+    # fail first boot. Mirrors the original agentic layer behaviour.
+    if [ -x "${SCRIPT_DIR}/create-shortcuts.sh" ]; then
+        "${SCRIPT_DIR}/create-shortcuts.sh" /usr/share/applications \
+            && echo "Created system-wide application shortcuts." \
+            || echo "CREATE-SHORTCUTS: failed; continuing." >&2
+
+        # Per-user shortcuts on each existing user's ~/Desktop.
+        create_user_desktop_shortcuts
+
+    else
+        echo "create-shortcuts.sh missing; skipping desktop shortcuts." >&2
+    fi
+}
+
+main() {
+    log "Starting one-time Llamora setup"
+
+    snapper
+
+    # Configure zswap (best-effort; skip on systems where it doesn't apply)
+    if [ -x "${SCRIPT_DIR}/install-zswap.sh" ]; then
+        "${SCRIPT_DIR}/install-zswap.sh" \
+            && echo "Enabled zswap." \
+            || echo "ZSWAP: setup skipped or failed; continuing." >&2
+    fi
+
+    llama
+
+    create_shortcuts
 
     log "First-time setup complete"
 }

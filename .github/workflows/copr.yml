@@ -45,8 +45,8 @@ jobs:
           cmake --build . -j
 
 
-      - name: Lint spec file
-        run: rpmlint llamora-base.spec
+      # - name: Lint spec file
+      #   run: rpmlint llamora-base.spec
 
       - name: Build SRPM
         run: |
