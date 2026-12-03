@@ -41,6 +41,18 @@ main() {
         snapper --no-dbus -c home create -d "Initial Llamora home snapshot"
     fi
 
+    systemctl enable --now grub-btrfsd.service
+
+    # Take an initial snapper snapshot of the root subvolume so the freshly-configured
+    # system can be rolled back. Skip silently when the root filesystem is not Btrfs
+    # or snapper is unavailable: first boot must succeed regardless, and snapshotted
+    # restore is a best-effort convenience (issue: system rollback).
+    if command -v snapper >/dev/null 2>&1 && [ "$(stat -fc %T /)" == "btrfs" ]; then
+        snapper -c root create -d "Initial Llamora snapshot" \
+            && echo "Created initial snapper snapshot of /." \
+            || echo "SNAPSHOT: snapper snapshot creation failed; continuing without it." >&2
+    fi
+
     log "First-time setup complete"
 }
 

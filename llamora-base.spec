@@ -156,6 +156,8 @@ cd plugins/ksystemstats-llamacpp
 %cmake_install
 install -D -m 0755 %{_builddir}/%{name}-%{version}/scripts/llamora-firstboot.sh \
     %{buildroot}%{_libexecdir}/llamora/llamora-firstboot.sh
+install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/ksystemstats-llamacpp/llama-monitor.page \
+    %{buildroot}/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5
@@ -178,6 +180,7 @@ fi
 %{_libexecdir}/llamora/llamora-firstboot.sh
 %{_libdir}/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so
 %{_libdir}/qt6/plugins/ksystemstats/metadata.json
+/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 
 %changelog
 * Thu Dec 03 2026 - 0.1.0-2

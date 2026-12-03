@@ -17,7 +17,6 @@ jobs:
       - name: Install RPM & Copr tools
         run: dnf5 install -y copr-cli rpm-build rpmlint
 
-
       - name: Build ksystemstats llama.cpp plugin (compile)
         # Compile the native sensor plugin from source. Build runs in
         # plugins/ksystemstats-llamacpp/build/, a subdirectory of the checkout;
@@ -55,10 +54,10 @@ jobs:
           cp -r scripts ~/rpmbuild/SOURCES/
           rpmbuild -bs llamora-base.spec
 
-      - name: Submit to Copr
-        env:
-          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
-        run: |
-          mkdir -p ~/.config
-          printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
-          copr-cli build --nowait llamora ~/rpmbuild/SRPMS/*.src.rpm
+      # - name: Submit to Copr
+      #   env:
+      #     COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+      #   run: |
+      #     mkdir -p ~/.config
+      #     printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
+      #     copr-cli build --nowait llamora ~/rpmbuild/SRPMS/*.src.rpm
