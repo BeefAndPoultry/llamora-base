@@ -16,6 +16,56 @@ Requires:       llama-cpp
 Requires:       btrfs-assistant
 Requires:       pi-coding-agent
 
+Requires:       linux-firmware
+
+Requires:       amd-gpu-firmware
+Requires:       intel-gpu-firmware
+Requires:       nvidia-gpu-firmware
+
+Requires:       atheros-firmware
+Requires:       b43-fwcutter
+Requires:       b43-openfwwf
+Requires:       brcmfmac-firmware
+Requires:       iwlegacy-firmware
+Requires:       iwlwifi-dvm-firmware
+Requires:       iwlwifi-mvm-firmware
+Requires:       libertas-firmware
+Requires:       mt7xxx-firmware
+Requires:       nxpwireless-firmware
+Requires:       realtek-firmware
+Requires:       tiwilink-firmware
+
+Requires:       qcom-wwan-firmware
+Requires:       intel-audio-firmware
+Requires:       intel-vsc-firmware
+Requires:       intel-lpmd
+
+Requires:       amd-ucode-firmware
+Requires:       cirrus-audio-firmware
+Requires:       dvb-firmware
+Requires:       intel-npu-firmware
+Requires:       iwlbluetooth-firmware
+Requires:       iwlwifi-mld-firmware
+Requires:       linux-firmware-whence
+Requires:       liquidio-firmware
+Requires:       mediatek-firmware
+Requires:       mlxsw_spectrum-firmware
+Requires:       mrvlprestera-firmware
+Requires:       netronome-firmware
+Requires:       qcom-accel-firmware
+Requires:       qcom-firmware
+Requires:       qed-firmware
+
+Requires:       NetworkManager
+Requires:       NetworkManager-bluetooth
+Requires:       fwupd
+Requires:       usb_modeswitch
+Requires:       usb_modeswitch-data
+Requires:       thermald
+
+Requires:       hplip
+Requires:       system-config-printer-udev
+
 %description
 Core dependencies, configuration files, and setup scripts for Llamora.
 
