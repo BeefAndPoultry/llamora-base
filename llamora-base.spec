@@ -176,7 +176,7 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
     %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
 # KWin bridge script package (KWin/Script), installed by llamora-base
-install -D -m 0644 -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge \
+install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/kwin-bridge \
     %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
 
 %post

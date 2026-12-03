@@ -48,11 +48,11 @@ jobs:
       # - name: Lint spec file
       #   run: rpmlint llamora-base.spec
 
-      - name: Build SRPM
-        run: |
-          mkdir -p ~/rpmbuild/{SOURCES,SRPMS}
-          cp -r scripts ~/rpmbuild/SOURCES/
-          rpmbuild -bs llamora-base.spec
+      # - name: Build SRPM
+      #   run: |
+      #     mkdir -p ~/rpmbuild/{SOURCES,SRPMS}
+      #     cp -r scripts ~/rpmbuild/SOURCES/
+      #     rpmbuild -bs llamora-base.spec
 
       # - name: Submit to Copr
       #   env:
