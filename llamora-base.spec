@@ -175,9 +175,13 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
 # pi-config-sync autostart entry; runs at KDE session login (installed by llamora-base)
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
     %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
-# KWin bridge script package (KWin/Script), installed by llamora-base
-install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/kwin-bridge \
-    %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
+# KWin bridge script package (KWin/Script), installed by llamora-base.
+# The build-root 'install' has no -r flag, so mkdir + cp -a to copy the tree.
+# cp -a copies the source mode, so chmod enforces the intended 0644 (matching
+# the original 'install -D -m 0644 -r').
+mkdir -p %{buildroot}%{_datadir}/kwin-scripts
+cp -a %{_builddir}/%{name}-%{version}/plugins/kwin-bridge %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
+chmod -R 0644 %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5
