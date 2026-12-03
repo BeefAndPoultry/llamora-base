@@ -12,6 +12,9 @@ Requires:       curl
 Requires:       jq
 Requires:       snapper
 Requires:       grub-btrfs
+Requires:       llama-cpp
+Requires:       btrfs-assistant
+Requires:       pi-coding-agent
 
 %description
 Core dependencies, configuration files, and setup scripts for Llamora.
