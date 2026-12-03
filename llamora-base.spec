@@ -11,6 +11,7 @@ BuildArch:      noarch
 Requires:       curl
 Requires:       jq
 Requires:       snapper
+Requires:       grub-btrfs
 
 %description
 Core dependencies, configuration files, and setup scripts for Llamora.
