@@ -296,18 +296,56 @@ def enumerate_user_homes():
     ``/root`` (the admin) and ``/home/*`` (local users). This is what the first
     boot step calls so every existing user gets working configs before they log
     in; subsequent logins are handled by the per-user autostart entry.
+
+    Only real user accounts are returned. ``/home`` also contains non-account
+    entries that must never receive agent configuration:
+
+    * Hidden directories. Anaconda stages snapshot metadata under
+      ``/home/.snapshots`` during installation, so an unfiltered ``listdir``
+      wrote ``/home/.snapshots/.pi/agent`` into the btrfs snapshot tree.
+    * Directories that are not the passwd home of an existing account. This
+      excludes lost+found, mount points and any leftover staging directory.
+
+    Entries are validated against ``/etc/passwd`` rather than by name pattern so
+    the result stays correct for unusual home layouts.
     """
     homes = []
     if os.path.isdir("/root"):
         homes.append("/root")
+
     try:
         entries = os.listdir("/home")
     except OSError:
         return homes
+
+    # Map each passwd home directory to its account. Comparing resolved absolute
+    # paths avoids symlink and trailing-slash mismatches. Deliberately not
+    # filtered on pw_shell: a nologin/service account that genuinely owns a home
+    # directory is still a legitimate target, and the hidden-name check above
+    # already excludes staging directories.
+    account_homes = set()
+    for entry in pwd.getpwall():
+        home = entry.pw_dir
+        if not home:
+            continue
+        try:
+            account_homes.add(os.path.realpath(home))
+        except OSError:
+            continue
+
     for entry in sorted(entries):
+        # Skip dotfiles/dotdirs (e.g. /home/.snapshots) outright.
+        if entry.startswith("."):
+            continue
+
         path = os.path.join("/home", entry)
-        if os.path.isdir(path):
+        if not os.path.isdir(path):
+            continue
+
+        real = os.path.realpath(path)
+        if real in account_homes:
             homes.append(path)
+
     return homes
 
 

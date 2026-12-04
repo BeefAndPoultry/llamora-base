@@ -18,10 +18,25 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INIT_MARKER="/var/lib/llamora/.initialized"
 BASE_DIR="/var/lib/llamora"
 
+# Get the current package version for version tracking
+get_current_version() {
+    rpm -q --qf '%{VERSION}-%{RELEASE}' llamora-base 2>/dev/null || echo "unknown"
+}
+
+# Read the version from the init marker file, or return empty if not set
+read_init_version() {
+    if [ -f "${INIT_MARKER}" ]; then
+        cat "${INIT_MARKER}" 2>/dev/null || echo ""
+    else
+        echo ""
+    fi
+}
+
 log() {
     echo "[llamora-postinstall] $*"
 }
 
+log "Starting llamora-postinstall.sh from ${SCRIPT_DIR}"
 # Ensure /var/lib/llamora exists
 mkdir -p "${BASE_DIR}"
 
@@ -29,21 +44,60 @@ mkdir -p "${BASE_DIR}"
 
 # Generate the API key if it doesn't exist yet. This ensures the key is always
 # available regardless of whether this is a first install or an update.
+#
+# The key script is invoked with an explicit "python3" rather than relying on its
+# executable bit: the RPM %install step installs *.py as 0755, but during an
+# Anaconda install the %post runs inside the installer chroot where the file mode
+# observed can differ, and a missing +x silently skipped key generation. Passing
+# the interpreter explicitly makes the call independent of the mode bit; we only
+# need the file to exist.
 ensure_api_key() {
+    local key_script="${SCRIPT_DIR}/generate_key.py"
+
     if [ -s /etc/llama-cpp/apikey ]; then
         log "API key already present at /etc/llama-cpp/apikey."
+        return 0
+    fi
+
+    if [ ! -f "${key_script}" ]; then
+        log "generate_key.py not found at ${key_script}; skipping API key generation." >&2
+        return 0
+    fi
+
+    mkdir -p /etc/llama-cpp
+    if python3 "${key_script}" > /etc/llama-cpp/apikey; then
+        chmod 0644 /etc/llama-cpp/apikey
+        log "Generated new API key at /etc/llama-cpp/apikey."
     else
-        if [ -x "${SCRIPT_DIR}/generate_key.py" ]; then
-            mkdir -p /etc/llama-cpp
-            if python3 "${SCRIPT_DIR}/generate_key.py" > /etc/llama-cpp/apikey; then
-                chmod 0644 /etc/llama-cpp/apikey
-                log "Generated new API key at /etc/llama-cpp/apikey."
+        log "generate_key.py failed; skipping API key generation." >&2
+        # Don't leave a truncated/empty key file behind on failure.
+        rm -f /etc/llama-cpp/apikey
+    fi
+}
+
+# Enable or restart the llama.cpp inference server. Idempotent:
+# - If the service doesn't exist yet, enable it (best-effort, continues on failure)
+# - If the service already exists, daemon-reload and restart it
+# Best-effort so post-install succeeds even if the service is absent.
+enable_llama_server() {
+    if rpm -q llama-cpp >/dev/null 2>&1; then
+        # Check if the service unit exists (can be enabled or restarted)
+        if systemctl status llama-server.service >/dev/null 2>&1; then
+            # Service exists - do daemon-reload and restart (like llamora-update.sh)
+            systemctl daemon-reload
+            if systemctl restart llama-server.service; then
+                log "Reloaded systemd and restarted llama-server.service."
             else
-                log "generate_key.py failed; skipping API key generation." >&2
+                log "llama-server.service restart failed; continuing." >&2
             fi
         else
-            log "generate_key.py not found or not executable; skipping API key generation." >&2
+            # Service doesn't exist - enable it (best-effort)
+            systemctl enable --now llama-server.service \
+                && log "Enabled llama-server.service." \
+                || log "LLAMA-SERVER: enable/start failed; continuing." >&2
         fi
+    else
+        log "llama-cpp is not installed; skipping llama-server."
     fi
 }
 
@@ -69,28 +123,44 @@ main() {
     # Common task: ensure API key exists (run first so it's available)
     ensure_api_key
 
+    # Get current version and check if this is first install or update
+    current_version="$(get_current_version)"
+    stored_version="$(read_init_version)"
+    
     # Dispatch to first-install or update hook
     if [ ! -f "${INIT_MARKER}" ]; then
         log "First install detected; running first-install setup."
         if "${SCRIPT_DIR}/llamora-firstinstall.sh"; then
-            if ! touch "${INIT_MARKER}"; then
+            # Write the current version to the marker file
+            if ! echo "${current_version}" > "${INIT_MARKER}"; then
                 log "ERROR: could not write the initialization marker ${INIT_MARKER}" >&2
                 exit 1
             fi
-            log "Initialization marker written successfully."
+            log "Initialization marker written successfully with version: ${current_version}"
         else
             status=$?
             log "ERROR: first-install setup failed with status ${status}; it will be retried on a later package install." >&2
             exit "$status"
         fi
     else
-        log "System already initialized; running update hook."
+        log "System already initialized (stored version: ${stored_version}); running update hook."
         if ! "${SCRIPT_DIR}/llamora-update.sh"; then
             status=$?
             log "ERROR: update hook failed with status ${status}" >&2
             exit "$status"
         fi
+        # Update the version marker after successful update
+        if [ "${current_version}" != "${stored_version}" ]; then
+            if ! echo "${current_version}" > "${INIT_MARKER}"; then
+                log "ERROR: could not update the initialization marker ${INIT_MARKER}" >&2
+                exit 1
+            fi
+            log "Initialization marker updated to version: ${current_version}"
+        fi
     fi
+
+    # Common task: ensure llama-server is enabled (or restarted if already enabled)
+    enable_llama_server
 
     # Common task: sync pi configs (must run after dispatch so models.ini is up-to-date)
     sync_pi_configs

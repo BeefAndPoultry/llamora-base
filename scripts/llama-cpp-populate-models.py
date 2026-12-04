@@ -20,6 +20,8 @@ MODELS_INI = "/var/lib/llama-cpp/models.ini"
 HF_CACHE = "/var/cache/llama-server/huggingface/hub"
 # Optional config file for overriding hardware detection values
 OVERRIDE_CONF = "/etc/llamora/models-override.conf"
+# Directory whose total disk size is used for model selection
+DISK_SIZE_DIR = "/var/cache/llama-server/"
 
 # TODO: use llama-bench --hf-repo mradermacher/Tiny-LLM-GGUF --hf-file Tiny-LLM.IQ4_XS.gguf -p 4096 to determine speed
 """ Benchmark results look like this for an RTX 2080:
@@ -175,20 +177,20 @@ def get_mem_gb():
     return 0.0
 
 
-def get_free_space_gb(path):
-    """Free disk space in GiB at the StateDirectory (walking up ancestors).
+def get_disk_size_gb(path):
+    """Total disk size in GiB at the given path (walking up ancestors).
 
-    Models are downloaded into the llama.cpp StateDirectory that MODELS_INI
-    lives in, so that is the filesystem whose free space must satisfy a
-    preset's ``min_space``. We walk up to the nearest existing ancestor so the
-    check works even before ``write_models_ini`` creates the directory.
+    Models are downloaded into the llama.cpp cache directory, so that is the
+    filesystem whose total size must satisfy a preset's ``min_space``. We walk
+    up to the nearest existing ancestor so the check works even before the
+    directory is created.
     """
     while not os.path.isdir(path):
         parent = os.path.dirname(path)
         if parent == path:
             return float("inf")
         path = parent
-    return shutil.disk_usage(path).free / (1024 ** 3)
+    return shutil.disk_usage(path).total / (1024 ** 3)
 
 
 def model_is_cached(tier):
@@ -197,7 +199,7 @@ def model_is_cached(tier):
     llama.cpp stores downloads under
     ``<HF_CACHE>/models--<owner>--<repo>/snapshots/<hash>/<file>.gguf``
     (``owner/repo`` has the slash replaced by ``--``). If the file is already
-    present there we don't need to download it, so no free-space is required.
+    present there we don't need to download it, so no disk space is required.
     """
     repo = tier.get("hf-repo")
     hf_file = tier.get("hf-file")
@@ -214,19 +216,20 @@ def model_is_cached(tier):
     return False
 
 
-def has_enough_space(tier, free_gb):
+def has_enough_space(tier, disk_gb):
     """Whether we have enough space (or an already-cached model) for this tier.
 
-    A tier's ``min_space`` (GiB free needed to fetch the .gguf) must fit within
-    ``free_gb``. Tiers without a ``min_space`` -- or whose model is already in
-    the HF cache, so no download is needed -- are always accepted.
+    A tier's ``min_space`` (GiB of disk space needed to fetch the .gguf) must
+    fit within the total disk size ``disk_gb``. Tiers without a ``min_space``
+    -- or whose model is already in the HF cache, so no download is needed --
+    are always accepted.
     """
     if model_is_cached(tier):
         return True
     needed = tier.get("min_space")
     if needed is None:
         return True
-    return free_gb >= needed
+    return disk_gb >= needed
 
 
 def write_models_ini(model):
@@ -252,7 +255,7 @@ predict = 50000
     
     lines.append(f"[{model['name']}]")
     for key in model:
-        if key not in ("name", "min_ram_gb", "min_vram_gb"):
+        if key not in ("name", "min_ram_gb", "min_vram_gb", "min_space"):
             value = model[key]
             # emit booleans as lowercase true/false; everything else str()'s naturally
             value = str(value).lower() if isinstance(value, bool) else value
@@ -277,7 +280,7 @@ def parse_bool(value):
 def load_override_conf():
     """Load override settings from /etc/llamora/models-override.conf.
     
-    Returns a dict with optional keys: mem_gb, vram_gb, free_space_gb, write.
+    Returns a dict with optional keys: mem_gb, vram_gb, disk_gb, write.
     Returns empty dict if config file doesn't exist or can't be parsed.
     
     ``write`` (bool) controls whether a selected preset is written to
@@ -318,11 +321,11 @@ def load_override_conf():
                     except ValueError:
                         print(f"Warning: invalid vram_gb value '{value}' in {OVERRIDE_CONF}",
                               file=sys.stderr)
-                elif key in ('free_space_gb', 'free-space-gb'):
+                elif key in ('disk_gb', 'disk-gb'):
                     try:
-                        overrides['free_space_gb'] = float(value)
+                        overrides['disk_gb'] = float(value)
                     except ValueError:
-                        print(f"Warning: invalid free_space_gb value '{value}' in {OVERRIDE_CONF}",
+                        print(f"Warning: invalid disk_gb value '{value}' in {OVERRIDE_CONF}",
                               file=sys.stderr)
                 elif key == 'write':
                     try:
@@ -357,7 +360,7 @@ def main(argv=None):
     # Command-line arguments take highest precedence
     mem_gb = take_value("--mem-gb") or config_overrides.get('mem_gb') or get_mem_gb()
     vram_gb = take_value("--vram-gb") or config_overrides.get('vram_gb') or detect_vram_gb()
-    free_gb = take_value("--free-space-gb") or config_overrides.get('free_space_gb') or get_free_space_gb(MODELS_INI)
+    disk_gb = take_value("--disk-gb") or config_overrides.get('disk_gb') or get_disk_size_gb(DISK_SIZE_DIR)
 
     # write=false in the config file (or --no-write on the command line) keeps
     # an existing, possibly hand-tuned models.ini untouched
@@ -367,19 +370,19 @@ def main(argv=None):
         print("Dry run selected model preset only (no models.ini written)")
     elif no_write:
         print("models.ini will NOT be overwritten (write=false / --no-write)")
-    elif "--mem-gb" in argv or "--vram-gb" in argv or "--free-space-gb" in argv:
-        print("Using --mem-gb/--vram-gb/--free-space-gb overrides instead of hardware detection")
+    elif "--mem-gb" in argv or "--vram-gb" in argv or "--disk-gb" in argv:
+        print("Using --mem-gb/--vram-gb/--disk-gb overrides instead of hardware detection")
     elif config_overrides:
         print(f"Using overrides from {OVERRIDE_CONF}: {config_overrides}")
 
     print(f"Detected {mem_gb:.1f} GiB RAM, {vram_gb:.1f} GiB VRAM, "
-          f"{free_gb:.1f} GiB free on {MODELS_INI}")
+          f"{disk_gb:.1f} GiB total disk on {DISK_SIZE_DIR}")
 
     for tier in _registry:
         if mem_gb >= tier["min_ram_gb"] and vram_gb >= tier["min_vram_gb"]:
-            if not has_enough_space(tier, free_gb):
+            if not has_enough_space(tier, disk_gb):
                 print(f"Skipping {tier['name']}: only "
-                      f"{free_gb:.1f} GiB free", file=sys.stderr)
+                      f"{disk_gb:.1f} GiB total disk", file=sys.stderr)
                 continue
             tier["alias"] = "default"
             print('Selected model preset:', repr(tier))
@@ -403,7 +406,7 @@ add_model_tier({
     "cache-type-k": "q8_0",
     "cache-type-v": "q8_0",
     "cache-ram": 2500,
-    "min_space": 40, # 40GB free space required to download the model
+    "min_space": 110, # 110GB total disk size required for the model
     "tiers": [
         # 44GB RAM / 30GB VRAM - high-end discrete GPU (unquantized KV, deeper ctx)
         {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 2048, "cpu-moe": None, "cache-ram": 4000},
@@ -427,7 +430,7 @@ add_model_tier({
     "cache-type-v": "q8_0",
     "cache-ram": 2500,
     "min_ram_gb": 30,
-    "min_space": 30, # 30GB free space required to download the model
+    "min_space": 100, # 100GB total disk size required for the model
     "tiers": [
         {"min_vram_gb": 10.5, "ubatch-size": 3072, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5},
         {"min_vram_gb": 9.5,  "ubatch-size": 3072, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.6},
@@ -444,7 +447,7 @@ add_model_tier({
     "ctx-size": 65536,
     "cache-type-k": "q8_0",
     "cache-type-v": "q8_0",
-    "min_space": 25, # 25GB free space required to download the model
+    "min_space": 95, # 95GB total disk size required for the model
     "tiers": [
         {"min_ram_gb": 20, "min_vram_gb": 9.5, "ubatch-size": 3072, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5, "cache-ram": 2500, "ctx-size": 73728},
         {"min_ram_gb": 15, "min_vram_gb": 9.5, "ubatch-size": 3072, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5, "cache-ram": 1500}, # 16GB RAM 10GB VRAM
@@ -492,7 +495,7 @@ add_model_tier({
     "cache-ram": 2500,
     "min_ram_gb": 15,
     "min_vram_gb": 5.5,
-    "min_space": 20, # don't let downloads fill up the user's drive
+    "min_space": 90, # don't let downloads fill up the user's drive
     "tiers": [
         {"ubatch-size": 2048, "moe-cache-mib": 2000, "moe-cache-cpu-share": 0.8},
     ],
@@ -521,7 +524,7 @@ add_model_tier({
     "cache-type-k": "q8_0",
     "cache-type-v": "q8_0",
     "tiers": [
-        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 10, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": None, "cache-type-v": None, "cache-ram": 1600},
+        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 80, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": None, "cache-type-v": None, "cache-ram": 1600},
         {"min_ram_gb": 7, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 800}, # GTX 970
         {"min_ram_gb": 0, "min_vram_gb": 0,    "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "ctx-size": 32768, "cache-ram": 600, "reasoning-budget": 1000},
     ],

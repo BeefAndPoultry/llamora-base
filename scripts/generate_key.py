@@ -1,5 +1,6 @@
-
 #!/usr/bin/env python3
+# generate_key.py - emit a passphrase-style API key for the local llama.cpp
+# server on stdout.
 
 import secrets
 

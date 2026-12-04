@@ -46,20 +46,6 @@ setup_snapper() {
     fi
 }
 
-enable_llama_server() {
-    # Enable the llama.cpp inference server. Best-effort so first boot succeeds
-    # even if --now can't start it (e.g. inside the %root or when llama-cpp isn't
-    # installed yet); enablement persists and the service starts on the live
-    # system.
-    if rpm -q llama-cpp >/dev/null 2>&1; then
-        systemctl enable --now llama-server.service \
-            && echo "Enabled llama-server.service." \
-            || echo "LLAMA-SERVER: enable/start failed; continuing." >&2
-    else
-        echo "llama-cpp is not installed; skipping llama-server."
-    fi
-}
-
 create_user_desktop_shortcuts() {
     # Place the same shortcuts on each existing user's ~/Desktop. First boot
     # runs as root, so the freshly written .desktop files are root-owned; chown
@@ -114,8 +100,6 @@ main() {
             && echo "Enabled zswap." \
             || echo "ZSWAP: setup skipped or failed; continuing." >&2
     fi
-
-    enable_llama_server
 
     create_shortcuts
 

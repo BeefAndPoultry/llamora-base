@@ -182,7 +182,7 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
 - Writes `/var/lib/llama-cpp/models.ini` (the preset llama-server loads);
   skips the write when the chosen tier is already cached or space is short.
 - Honours `/etc/llamora/models-override.conf` (`mem_gb`, `vram_gb`,
-  `free_space_gb`, `write=false` to protect a hand-tuned models.ini).
+  `disk_gb`, `write=false` to protect a hand-tuned models.ini).
   Command-line flags (`--mem-gb` etc.) still take precedence when run
   manually.
 

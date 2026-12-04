@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.4
+Version:        0.1.5
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -217,6 +217,20 @@ fi
 %{_sysconfdir}/llamora/models-override.conf
 
 %changelog
+* Fri Dec 04 2026 - 0.1.5
+- Move enable_llama_server from llamora-firstinstall.sh to llamora-postinstall.sh
+  and make it idempotent (enable if absent, restart if present)
+- Store the package version in the initialization marker (/var/lib/llamora/.initialized)
+  and update it on each successful install/upgrade
+- Reduce llamora-update.sh to a placeholder; its work now lives in llamora-postinstall.sh
+- Switch model selection from free space to total disk size in llama-cpp-populate-models.py
+  (rename the models-override key free_space_gb to disk_gb and raise min_space thresholds
+  accordingly); update models-override.conf documentation
+- Only sync pi agent configs for real user accounts in pi-config-sync.py (skip /home
+  dotdirs like .snapshots and directories without a passwd account)
+- Fix generate_key.py shebang placement and add a header comment
+- Bump version to 0.1.5
+
 * Fri Dec 04 2026 - 0.1.4
 - Rename llamora-firstboot.sh to llamora-firstinstall.sh for clarity
 - Create llamora-postinstall.sh as the main %post entry point
