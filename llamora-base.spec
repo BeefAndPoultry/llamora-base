@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.2
+Version:        0.1.3
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -159,6 +159,8 @@ install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
     %{_builddir}/%{name}-%{version}/scripts/*.sh
 install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
     %{_builddir}/%{name}-%{version}/scripts/*.py
+# Ensure all Python scripts have executable permissions
+chmod 0755 %{buildroot}%{_libexecdir}/llamora/*.py
 install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/ksystemstats-llamacpp/llama-monitor.page \
     %{buildroot}/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 # llama.cpp inference server + its sysconfig, installed by llamora-base
@@ -181,6 +183,11 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
 # source dir's restrictive mode; no chmod needed.
 mkdir -p %{buildroot}%{_datadir}/kwin-scripts
 cp -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
+
+# Create directory for models-override.conf and install default config
+mkdir -p %{buildroot}%{_sysconfdir}/llamora
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/models-override.conf \
+    %{buildroot}%{_sysconfdir}/llamora/models-override.conf
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5
@@ -220,8 +227,17 @@ fi
 %{_datadir}/kwin-scripts/kwin-bridge/README.md
 %{_datadir}/kwin-scripts/kwin-bridge/metadata.json
 %{_datadir}/kwin-scripts/kwin-bridge/contents/code/main.js
+%{_sysconfdir}/llamora/models-override.conf
 
 %changelog
+* Fri Dec 04 2026 - 0.1.3
+- Add /etc/llamora/models-override.conf to override hardware detection values
+  (mem_gb, vram_gb, free_space_gb) and to disable overwriting models.ini
+- Add MiniCPM5-15B model tier to llama-cpp-populate-models.py
+- Use eglinfo "Total available memory" with a conservative heuristic for
+  unified-memory VRAM detection instead of the fluctuating renderbuffer line
+- Ensure installed *.py scripts keep their executable permissions
+
 * Thu Dec 03 2026 - 0.1.2
 - Fix snapper setup
 

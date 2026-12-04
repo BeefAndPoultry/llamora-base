@@ -9,8 +9,7 @@ fi
 
 # 2. Verify an active disk swap device exists
 if [[ -z "$(swapon --show --noheadings)" ]]; then
-    echo "Warning: No active swapfile or swap partition detected."
-    echo "zswap requires a backing swap device on disk to function."
+    echo "No active swapfile or swap partition detected."
 fi
 
 # Configuration parameters (adjust as needed)
@@ -58,9 +57,20 @@ fi
 swapoff /dev/zram0 || true
 zramctl -r /dev/zram0 || true
 
-# Create a Btrfs-compatible swapfile inside the /swap subvolume
-rm /swap/swapfile || true
-btrfs filesystem mkswapfile --size 20g /swap/swapfile
+# Create a Btrfs-compatible swapfile inside the /swap subvolume.
+# Target size = min(free space / 4, 20GB). The old swapfile is removed *before*
+# measuring free space, so df already accounts for its freed bytes.
+SWAP_MAX_MB=$(( 20 * 1024 * 1024 ))
+rm -f /swap/swapfile || true
+FREE_BYTES=$(df --output=free -B1 -- /swap 2>/dev/null | tail -n1)
+[[ -z "${FREE_BYTES:-}" ]] && FREE_BYTES=0
+DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 4 ))
+(( DESIRED_MB > SWAP_MAX_MB )) && DESIRED_MB=$SWAP_MAX_MB
+(( DESIRED_MB < 1 )) && DESIRED_MB=1
+SWAP_SIZE="${DESIRED_MB}m"
+echo "Target swap size: ${DESIRED_MB} MB (free: $(( FREE_BYTES / 1024 / 1024 )) MB)"
+
+btrfs filesystem mkswapfile --size "$SWAP_SIZE" /swap/swapfile
 swapon /swap/swapfile
 
 # Enable it on boot
