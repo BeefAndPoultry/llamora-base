@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.7
+Version:        0.1.8
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -217,6 +217,9 @@ fi
 %{_sysconfdir}/llamora/models-override.conf
 
 %changelog
+* Fri Dec 04 2026 - 0.1.8
+- Debug zswap setup
+
 * Fri Dec 04 2026 - 0.1.7
 - Debug zswap setup
 

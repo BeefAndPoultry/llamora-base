@@ -101,14 +101,76 @@ if [[ "$(stat -f -c %T /)" == "btrfs" ]]; then
     SWAP_MAX_MB=$(( 20 * 1024 )) # 20,480 MB (20 GiB)
     SWAP_MIN_MB=1024             # don't create a swapfile smaller than 1 GiB
 
-    # A newly created Btrfs subvolume may still be invisible to df while the
-    # installer chroot's mount/quota views settle. Fall back to the filesystem
-    # containing /swap so first install does not try to create a 0-byte file.
-    FREE_BYTES=$(df --output=free -B1 -- "$SWAP_DIR" 2>/dev/null | tail -n1 | tr -d '[:space:]' || echo 0)
-    debug "df --output=free -B1 ${SWAP_DIR} -> '${FREE_BYTES}'"
-    if [[ -z "$FREE_BYTES" ]] || (( FREE_BYTES <= 0 )); then
-        FREE_BYTES=$(df --output=free -B1 -- / 2>/dev/null | tail -n1 | tr -d '[:space:]' || echo 0)
-        debug "df --output=free -B1 / fallback -> '${FREE_BYTES}'"
+    # Detect free space using multiple methods since df --output=free -B1 may fail
+    # inside the Anaconda %post chroot even when plain df -h works fine.
+    # Try methods in order: classic df parsing, then stat filesystem free blocks.
+    get_free_bytes() {
+        local path="$1"
+        local method=""
+        local bytes=""
+
+        # Method 1: Classic df parsing (works in chroot when --output=free doesn't)
+        # Column 4 is "Available" in df output
+        method="df -B1 ${path}"
+        bytes=$(df -B1 "$path" 2>&1 | awk 'NR==2 {print $4}' | tr -d '[:space:]' || echo "")
+        if [[ -n "$bytes" ]] && [[ "$bytes" =~ ^[0-9]+$ ]] && (( bytes > 0 )); then
+            debug "Free space via ${method}: ${bytes}"
+            echo "$bytes"
+            return 0
+        fi
+        debug "Free space via ${method} failed: '${bytes}'"
+
+        # Method 2: stat filesystem info (free blocks * fundamental block size)
+        method="stat -f -c '%a*%S' ${path}"
+        bytes=$(stat -f -c '%a*%S' "$path" 2>&1 || echo "")
+        if [[ -n "$bytes" ]] && [[ "$bytes" =~ ^[0-9]+$ ]] && (( bytes > 0 )); then
+            debug "Free space via ${method}: ${bytes}"
+            echo "$bytes"
+            return 0
+        fi
+        debug "Free space via ${method} failed: '${bytes}'"
+
+        # Method 3: df with human-readable output and parse the 'Avail' column
+        # (df -h worked in your debug output, so this should too)
+        method="df -h ${path} (parse Avail column)"
+        local avail_h
+        avail_h=$(df -h "$path" 2>&1 | awk 'NR==2 {print $4}' | tr -d '[:space:]' || echo "")
+        if [[ -n "$avail_h" ]]; then
+            debug "df -h Avail column: ${avail_h}"
+            # Convert human-readable to bytes (e.g., 75G -> 75161927680)
+            local num unit mult=1
+            if [[ "$avail_h" =~ ^([0-9]+)([KMGTPE]?)i?$ ]]; then
+                num="${BASH_REMATCH[1]}"
+                unit="${BASH_REMATCH[2]}"
+                case "$unit" in
+                    K) mult=$((1024)) ;;
+                    M) mult=$((1024 * 1024)) ;;
+                    G) mult=$((1024 * 1024 * 1024)) ;;
+                    T) mult=$((1024 * 1024 * 1024 * 1024)) ;;
+                    P) mult=$((1024 * 1024 * 1024 * 1024 * 1024)) ;;
+                    *) mult=1 ;;
+                esac
+                bytes=$(( num * mult ))
+                debug "Parsed ${avail_h} -> ${bytes} bytes"
+                if (( bytes > 0 )); then
+                    echo "$bytes"
+                    return 0
+                fi
+            fi
+        fi
+        debug "Free space via ${method} failed: '${avail_h}'"
+
+        # All methods failed
+        debug "All free space detection methods failed for ${path}"
+        echo "0"
+        return 0
+    }
+
+    # Try /swap first, then / as fallback
+    FREE_BYTES=$(get_free_bytes "$SWAP_DIR")
+    if [[ "$FREE_BYTES" -eq 0 ]]; then
+        debug "Trying / as fallback for free space detection"
+        FREE_BYTES=$(get_free_bytes "/")
     fi
     [[ -z "$FREE_BYTES" ]] && FREE_BYTES=0
 
