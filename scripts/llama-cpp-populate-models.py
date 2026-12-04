@@ -73,6 +73,8 @@ def parse_eglinfo_vram():
                 size = float(value)
             except ValueError:
                 return None
+            if size is None or size <= 0:
+                continue
             unit = unit.lower()
             if unit == "mb":
                 return size / 1024.0
@@ -98,7 +100,7 @@ def parse_eglinfo_vram():
                 print(f"Unknown VRAM unit '{unit}' from eglinfo", file=sys.stderr)
                 continue
             renderbuffer = size
-    if renderbuffer is not None and unified:
+    if renderbuffer is not None:
         # Conservative estimate of usable VRAM on unified memory
         renderbuffer = max(renderbuffer - 10.0, renderbuffer / 2.0)
     return renderbuffer

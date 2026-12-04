@@ -1,7 +1,9 @@
 #!/bin/bash
-# llamora-firstboot.sh - one-time setup for Llamora
+# llamora-firstinstall.sh - one-time setup for Llamora
 # Installed to /usr/libexec/llamora/ by llamora-base
-# Guarded so it only runs once (see %post of the spec).
+# Called by llamora-postinstall.sh on first install only. This script performs
+# the initial system setup that should only run once. Subsequent package
+# updates are handled by llamora-update.sh via llamora-postinstall.sh.
 set -euo pipefail
 
 BASE_DIR="/var/lib/llamora"
@@ -10,7 +12,7 @@ mkdir -p "${BASE_DIR}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() {
-    echo "[llamora-firstboot] $*"
+    echo "[llamora-firstinstall] $*"
 }
 
 setup_snapper() {
@@ -44,49 +46,17 @@ setup_snapper() {
     fi
 }
 
-llama() {
-    # --- llama.cpp inference server --------------------------------------
-    # Generate the API key *before* starting llama-server so the first launch
-    # already requires it (the launcher reads /etc/llama-cpp/apikey). The server
-    # only listens on 127.0.0.1 (loopback), so writing the key world-readable here
-    # is safe; users read it to configure OpenAI-compatible clients (pi-agent, ...).
-    # Skip generation if generate_key.py is absent so first boot still works.
-    if [ -s /etc/llama-cpp/apikey ]; then
-        echo "LLM API key already present at /etc/llama-cpp/apikey; reusing it."
-    else
-        if [ -x "${SCRIPT_DIR}/generate_key.py" ]; then
-            mkdir -p /etc/llama-cpp
-            if python3 "${SCRIPT_DIR}/generate_key.py" > /etc/llama-cpp/apikey; then
-                chmod 0644 /etc/llama-cpp/apikey
-                echo "Wrote LLM API key to /etc/llama-cpp/apikey (world-readable; loopback-only server)."
-            else
-                echo "generate_key.py failed; skipping API key generation." >&2
-            fi
-        else
-            echo "generate_key.py not found or not executable; skipping API key generation." >&2
-        fi
-    fi
-
+enable_llama_server() {
     # Enable the llama.cpp inference server. Best-effort so first boot succeeds
     # even if --now can't start it (e.g. inside the %root or when llama-cpp isn't
     # installed yet); enablement persists and the service starts on the live
-    # system. Mirrors agentic-firstboot.sh.
+    # system.
     if rpm -q llama-cpp >/dev/null 2>&1; then
         systemctl enable --now llama-server.service \
             && echo "Enabled llama-server.service." \
             || echo "LLAMA-SERVER: enable/start failed; continuing." >&2
     else
         echo "llama-cpp is not installed; skipping llama-server."
-    fi
-
-    # Reconcile each existing user's pi agent config from the live local LLM stack
-    # (API key, host/port, model preset). Defensive: exits 0 on any problem.
-    if [ -x "${SCRIPT_DIR}/pi-config-sync.py" ]; then
-        "${SCRIPT_DIR}/pi-config-sync.py" \
-            && echo "Synced pi agent config from llama-server." \
-            || echo "PI-CONFIG-SYNC: failed; continuing." >&2
-    else
-        echo "pi-config-sync.py missing; skipping pi agent config sync." >&2
     fi
 }
 
@@ -119,7 +89,7 @@ create_shortcuts() {
     # .desktop files only make sense once the API key, server URL and agent that
     # this machine generated exist, so we build them at first boot rather than
     # shipping them in the image overlay. Best-effort: a failure here must not
-    # fail first boot. Mirrors the original agentic layer behaviour.
+    # fail first boot.
     if [ -x "${SCRIPT_DIR}/create-shortcuts.sh" ]; then
         "${SCRIPT_DIR}/create-shortcuts.sh" /usr/share/applications \
             && echo "Created system-wide application shortcuts." \
@@ -145,7 +115,7 @@ main() {
             || echo "ZSWAP: setup skipped or failed; continuing." >&2
     fi
 
-    llama
+    enable_llama_server
 
     create_shortcuts
 

@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.3
+Version:        0.1.4
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -190,26 +190,13 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/models-override.conf \
     %{buildroot}%{_sysconfdir}/llamora/models-override.conf
 
 %post
-# Runs automatically when the RPM is installed or upgraded via dnf5
-# Guard it so first-time setup only runs once even across future RPM updates:
-if [ ! -f /var/lib/llamora/.initialized ]; then
-    if %{_libexecdir}/llamora/llamora-firstboot.sh; then
-        if ! touch /var/lib/llamora/.initialized; then
-            echo "llamora-base: could not write the firstboot completion marker" >&2
-            exit 1
-        fi
-    else
-        status=$?
-        echo "llamora-base: firstboot setup failed with status ${status}; it will be retried on a later package install" >&2
-        exit "$status"
-    fi
-else
-    # Run the per-release update hook on install/upgrade.
-    if ! %{_libexecdir}/llamora/llamora-update.sh; then
-        status=$?
-        echo "llamora-base: update script failed with status ${status}" >&2
-        exit "$status"
-    fi
+# Runs automatically when the RPM is installed or upgraded via dnf5.
+# Delegates to llamora-postinstall.sh which handles first-install vs. update
+# dispatch and common tasks (API key generation, pi-config-sync) on every run.
+if ! %{_libexecdir}/llamora/llamora-postinstall.sh; then
+    status=$?
+    echo "llamora-base: postinstall script failed with status ${status}" >&2
+    exit "$status"
 fi
 
 %files
@@ -230,6 +217,15 @@ fi
 %{_sysconfdir}/llamora/models-override.conf
 
 %changelog
+* Fri Dec 04 2026 - 0.1.4
+- Rename llamora-firstboot.sh to llamora-firstinstall.sh for clarity
+- Create llamora-postinstall.sh as the main %post entry point
+- Move API key generation and pi-config-sync to run on every install/update
+- Simplify %post to delegate to llamora-postinstall.sh
+- Update llamora-update.sh to remove redundant pi-config-sync (now in postinstall)
+- Add systemctl daemon-reload to llamora-update.sh before restarting llama-server
+- Update AGENTS.md to document the new script structure
+
 * Fri Dec 04 2026 - 0.1.3
 - Add /etc/llamora/models-override.conf to override hardware detection values
   (mem_gb, vram_gb, free_space_gb) and to disable overwriting models.ini

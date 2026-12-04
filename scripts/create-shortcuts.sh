@@ -111,11 +111,18 @@ write_desktop() {
 
 API_KEY_FILE="/etc/llama-cpp/apikey"
 
+# Determine exec mode once: Desktop directories need +x, applications/ dirs don't
+if [ ${desktop_dir} = true ]; then
+    EXEC_MODE="yes"
+else
+    EXEC_MODE="no"
+fi
+
 # llama.cpp web UI (mirrors the pre-existing root/etc/skel/Desktop entry).
-write_desktop "${DEST}/llama-cpp-webui.desktop" "$([ ${desktop_dir} = true ] && echo yes || echo no)" "$(render_launcher "http://127.0.0.1:9931" "Llamora Web UI" "web-browser" "Open the local llama.cpp inference server web UI" "Network;WebBrowser;")"
+write_desktop "${DEST}/llama-cpp-webui.desktop" "${EXEC_MODE}" "$(render_launcher "http://127.0.0.1:9931" "Llamora Web UI" "web-browser" "Open the local llama.cpp inference server web UI" "Network;WebBrowser;")"
 
 # pi (the coding agent).
-write_desktop "${DEST}/pi.desktop" "$([ ${desktop_dir} = true ] && echo yes || echo no)" '[Desktop Entry]
+write_desktop "${DEST}/pi.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
 Name=pi
 Comment=Run the pi coding agent
@@ -129,8 +136,7 @@ IFS= read -r -d '' EXEC_CMD <<'EOF' || true
 sh -c 'mkdir -p "$HOME/.pi" && install -d -m 700 "$HOME/.ssh" "$HOME/.gnupg" && exec bwrap --ro-bind / / --bind "$HOME/.pi" "$HOME/.pi" --tmpfs "$HOME/.ssh" --tmpfs "$HOME/.gnupg" --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent pi --exclude-tools write,edit'
 EOF
 EXEC_CMD="${EXEC_CMD%$'\n'}"
-
-write_desktop "${DEST}/pi-readonly.desktop" "$([ "${desktop_dir}" = true ] && echo yes || echo no)" "[Desktop Entry]
+write_desktop "${DEST}/pi-readonly.desktop" "${EXEC_MODE}" "[Desktop Entry]
 Type=Application
 Name=pi (Read-Only)
 Comment=Run the pi coding agent in safe read-only mode
@@ -140,7 +146,7 @@ Terminal=true
 Categories=Development;Utility;"
 
 # sudo pi (pi with root privileges).
-write_desktop "${DEST}/sudo-pi.desktop" "$([ ${desktop_dir} = true ] && echo yes || echo no)" '[Desktop Entry]
+write_desktop "${DEST}/sudo-pi.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
 Name=Run pi As Admin
 Comment=Run the pi coding agent with sudo
@@ -155,7 +161,7 @@ sudo sh -c 'mkdir -p "/root/.pi" && exec bwrap --ro-bind / / --bind "/root/.pi" 
 EOF
 EXEC_CMD="${EXEC_CMD%$'\n'}"
 
-write_desktop "${DEST}/pi-sudo-readonly.desktop" "$([ "${desktop_dir}" = true ] && echo yes || echo no)" "[Desktop Entry]
+write_desktop "${DEST}/pi-sudo-readonly.desktop" "${EXEC_MODE}" "[Desktop Entry]
 Type=Application
 Name=pi (Admin Read-Only)
 Comment=Run the pi coding agent with sudo in safe read-only mode
@@ -165,17 +171,46 @@ Terminal=true
 Categories=Development;Utility;"
 
 # The API key text file (opens /etc/llama-cpp/apikey in the file manager).
-write_desktop "${DEST}/llama-cpp-apikey.desktop" "$([ ${desktop_dir} = true ] && echo yes || echo no)" "$(render_launcher "file://${API_KEY_FILE}" "LLM API Key" "text-plain" "Open the local llama.cpp inference server API key file" "Utility;")"
+write_desktop "${DEST}/llama-cpp-apikey.desktop" "${EXEC_MODE}" "$(render_launcher "file://${API_KEY_FILE}" "LLM API Key" "text-plain" "Open the local llama.cpp inference server API key file" "Utility;")"
 
 # Follow the systemd logs for the llama.cpp inference server. Logs live on the
 # systemd journal and are only readable with sudo, so launch journalctl -f to follow
 # the unit live; Ctrl-C simply closes the terminal.
-write_desktop "${DEST}/watch-llama-server.logs.desktop" "$([ ${desktop_dir} = true ] && echo yes || echo no)" '[Desktop Entry]
+write_desktop "${DEST}/watch-llama-server.logs.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
 Name=llama-server Logs
 Comment=Follow the systemd logs for the llama.cpp inference server
 Icon=utilities-terminal
 Exec=sudo journalctl -n 1000 -f -u llama-server.service
+Terminal=true
+Categories=System;Utility;'
+
+# Nvidia driver installation shortcuts (for GTX 16XX/RTX and older GTX 9XX/10XX GPUs)
+write_desktop "${DEST}/install-nvidia-drivers-modern.desktop" "${EXEC_MODE}" '[Desktop Entry]
+Type=Application
+Name=Install Nvidia Drivers (GTX 16XX/RTX)
+Comment=Install Nvidia drivers for GTX 16XX and RTX series GPUs
+Icon=nvidia-settings
+Exec=sudo dnf install -y akmod-nvidia xorg-x11-drv-nvidia-cuda
+Terminal=true
+Categories=System;Settings;HardwareSettings;'
+
+write_desktop "${DEST}/install-nvidia-drivers-legacy.desktop" "${EXEC_MODE}" '[Desktop Entry]
+Type=Application
+Name=Install Nvidia Drivers (GTX 9XX/10XX)
+Comment=Install Nvidia 580xx drivers for older GTX 9XX and 10XX series GPUs
+Icon=nvidia-settings
+Exec=sudo dnf install xorg-x11-drv-nvidia-580xx akmod-nvidia-580xx
+Terminal=true
+Categories=System;Settings;HardwareSettings;'
+
+# Unload the LLM model to free VRAM (useful before gaming or GPU-intensive tasks)
+write_desktop "${DEST}/unload-llm.desktop" "${EXEC_MODE}" '[Desktop Entry]
+Type=Application
+Name=Unload LLM (Free VRAM)
+Comment=Unload the LLM model from memory to free up VRAM for games or other GPU applications
+Icon=process-stop
+Exec=python3 /usr/libexec/llamora/unload-llm.py
 Terminal=true
 Categories=System;Utility;'
 
