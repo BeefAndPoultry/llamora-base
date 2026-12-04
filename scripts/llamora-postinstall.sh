@@ -20,7 +20,14 @@ BASE_DIR="/var/lib/llamora"
 
 # Get the current package version for version tracking
 get_current_version() {
-    rpm -q --qf '%{VERSION}-%{RELEASE}' llamora-base 2>/dev/null || echo "unknown"
+    # During an RPM transaction the new package may not be visible to rpm -q yet.
+    # RPM exposes the transaction version in $VERSION; fall back to the package
+    # database when the script is run manually outside a transaction.
+    if [ -n "${VERSION:-}" ]; then
+        printf '%s\n' "${VERSION}-${RELEASE:-1}"
+    else
+        rpm -q --qf '%{VERSION}-%{RELEASE}' llamora-base 2>/dev/null || echo "unknown"
+    fi
 }
 
 # Read the version from the init marker file, or return empty if not set
@@ -100,8 +107,8 @@ enable_llama_server() {
 # Reconcile each existing user's pi agent config from the live local LLM stack
 # (API key, host/port, model preset). Best-effort: exits 0 on any problem.
 sync_pi_configs() {
-    if [ -x "${SCRIPT_DIR}/pi-config-sync.py" ]; then
-        if "${SCRIPT_DIR}/pi-config-sync.py"; then
+    if [ -f "${SCRIPT_DIR}/pi-config-sync.py" ]; then
+        if python3 "${SCRIPT_DIR}/pi-config-sync.py"; then
             log "Synced pi agent config from llama-server."
         else
             log "pi-config-sync.py failed; continuing." >&2
@@ -126,7 +133,7 @@ main() {
     # Dispatch to first-install or update hook
     if [ ! -f "${INIT_MARKER}" ]; then
         log "First install detected; running first-install setup."
-        if "${SCRIPT_DIR}/llamora-firstinstall.sh"; then
+        if bash "${SCRIPT_DIR}/llamora-firstinstall.sh"; then
             # Write the current version to the marker file
             if ! echo "${current_version}" > "${INIT_MARKER}"; then
                 log "ERROR: could not write the initialization marker ${INIT_MARKER}" >&2
@@ -140,7 +147,7 @@ main() {
         fi
     else
         log "System already initialized (stored version: ${stored_version}); running update hook."
-        if ! "${SCRIPT_DIR}/llamora-update.sh"; then
+        if ! bash "${SCRIPT_DIR}/llamora-update.sh"; then
             status=$?
             log "ERROR: update hook failed with status ${status}" >&2
             exit "$status"

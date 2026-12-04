@@ -56,7 +56,7 @@ create_user_desktop_shortcuts() {
     # This ensures new accounts created after the first install will have
     # the desktop shortcuts automatically copied from /etc/skel.
     local skel_dest="/etc/skel/Desktop"
-    if "${SCRIPT_DIR}/create-shortcuts.sh" "${skel_dest}"; then
+    if bash "${SCRIPT_DIR}/create-shortcuts.sh" "${skel_dest}"; then
         echo "Created desktop shortcuts in ${skel_dest} for future users."
     else
         echo "CREATE-SHORTCUTS: failed for skeleton directory; skipping." >&2
@@ -66,7 +66,7 @@ create_user_desktop_shortcuts() {
         [ -d "${home}" ] || continue
         user="$(basename "${home}")"
         dest="${home}Desktop"
-        if "${SCRIPT_DIR}/create-shortcuts.sh" "${dest}"; then
+        if bash "${SCRIPT_DIR}/create-shortcuts.sh" "${dest}"; then
             # Files were written by root (inside this dir); hand ownership of the
             # dir and everything inside it to the user (owner only, preserving any
             # existing group).
@@ -87,8 +87,8 @@ create_shortcuts() {
     # this machine generated exist, so we build them at first boot rather than
     # shipping them in the image overlay. Best-effort: a failure here must not
     # fail first boot.
-    if [ -x "${SCRIPT_DIR}/create-shortcuts.sh" ]; then
-        "${SCRIPT_DIR}/create-shortcuts.sh" /usr/share/applications \
+    if [ -f "${SCRIPT_DIR}/create-shortcuts.sh" ]; then
+        bash "${SCRIPT_DIR}/create-shortcuts.sh" /usr/share/applications \
             && echo "Created system-wide application shortcuts." \
             || echo "CREATE-SHORTCUTS: failed; continuing." >&2
 
@@ -106,8 +106,8 @@ main() {
     setup_snapper
 
     # Configure zswap (best-effort; skip on systems where it doesn't apply)
-    if [ -x "${SCRIPT_DIR}/install-zswap.sh" ]; then
-        "${SCRIPT_DIR}/install-zswap.sh" \
+    if [ -f "${SCRIPT_DIR}/install-zswap.sh" ]; then
+        bash "${SCRIPT_DIR}/install-zswap.sh" \
             && echo "Enabled zswap." \
             || echo "ZSWAP: setup skipped or failed; continuing." >&2
     fi
