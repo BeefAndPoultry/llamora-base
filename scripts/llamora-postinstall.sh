@@ -75,26 +75,22 @@ ensure_api_key() {
     fi
 }
 
-# Enable or restart the llama.cpp inference server. Idempotent:
-# - If the service doesn't exist yet, enable it (best-effort, continues on failure)
-# - If the service already exists, daemon-reload and restart it
+# Enable and restart the llama.cpp inference server. Idempotent:
+# - If the llama-cpp package is installed, always enable the unit (so a
+#   previously masked/disabled unit gets re-enabled), then daemon-reload and
+#   restart it. --now is not needed because restart both starts the unit now
+#   and keeps the enable state applied.
 # Best-effort so post-install succeeds even if the service is absent.
 enable_llama_server() {
     if rpm -q llama-cpp >/dev/null 2>&1; then
-        # Check if the service unit exists (can be enabled or restarted)
-        if systemctl status llama-server.service >/dev/null 2>&1; then
-            # Service exists - do daemon-reload and restart (like llamora-update.sh)
-            systemctl daemon-reload
-            if systemctl restart llama-server.service; then
-                log "Reloaded systemd and restarted llama-server.service."
-            else
-                log "llama-server.service restart failed; continuing." >&2
-            fi
+        systemctl enable llama-server.service \
+            && log "Enabled llama-server.service." \
+            || log "LLAMA-SERVER: enable failed; continuing." >&2
+        systemctl daemon-reload
+        if systemctl restart llama-server.service; then
+            log "Reloaded systemd and restarted llama-server.service."
         else
-            # Service doesn't exist - enable it (best-effort)
-            systemctl enable --now llama-server.service \
-                && log "Enabled llama-server.service." \
-                || log "LLAMA-SERVER: enable/start failed; continuing." >&2
+            log "llama-server.service restart failed; continuing." >&2
         fi
     else
         log "llama-cpp is not installed; skipping llama-server."

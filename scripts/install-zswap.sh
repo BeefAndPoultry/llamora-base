@@ -1,81 +1,103 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 1. Verify root privileges
 if [[ "$EUID" -ne 0 ]]; then
-    echo "Error: Please run this script with sudo."
+    echo "Error: Please run this script as root." >&2
     exit 1
 fi
 
-# 2. Verify an active disk swap device exists
-if [[ -z "$(swapon --show --noheadings)" ]]; then
-    echo "No active swapfile or swap partition detected."
-fi
-
-# Configuration parameters (adjust as needed)
-COMPRESSOR="zstd"       # Options: zstd (better ratio), lz4 (faster)
-MAX_POOL_PERCENT="25"   # Max % of RAM zswap can use
-
-# 3. Enable and configure zswap immediately at runtime via sysfs
-echo "Applying zswap settings to the running kernel..."
-if [[ -d /sys/module/zswap/parameters ]]; then
-    echo "$COMPRESSOR" > /sys/module/zswap/parameters/compressor
-    echo "$MAX_POOL_PERCENT" > /sys/module/zswap/parameters/max_pool_percent
-    echo 1 > /sys/module/zswap/parameters/enabled
-else
-    echo "Error: zswap kernel module parameters not found in /sys/module/zswap/parameters."
-    exit 1
-fi
-
-# 4. Make changes persistent across reboots via GRUB
-GRUB_FILE="/etc/default/grub"
+COMPRESSOR="zstd"
+MAX_POOL_PERCENT="25"
 ZSWAP_PARAMS="zswap.enabled=1 zswap.compressor=${COMPRESSOR} zswap.max_pool_percent=${MAX_POOL_PERCENT}"
 
-if [[ -f "$GRUB_FILE" ]]; then
-    echo "Updating $GRUB_FILE for persistence..."
-    cp "$GRUB_FILE" "${GRUB_FILE}.bak"
-
-    # Remove any pre-existing zswap.* arguments to avoid duplicates
-    sed -i -E 's/[[:space:]]*zswap\.[a-z_]+=[a-zA-Z0-9_]+//g' "$GRUB_FILE"
-
-    # Append the new zswap parameters to GRUB_CMDLINE_LINUX_DEFAULT
-    if grep -q '^GRUB_CMDLINE_LINUX_DEFAULT=' "$GRUB_FILE"; then
-        sed -i -E "s|^(GRUB_CMDLINE_LINUX_DEFAULT=\"[^\"]*)\"|\1 ${ZSWAP_PARAMS}\"|" "$GRUB_FILE"
-    else
-        echo "GRUB_CMDLINE_LINUX_DEFAULT=\"${ZSWAP_PARAMS}\"" >> "$GRUB_FILE"
-    fi
-
-    # Regenerate GRUB configuration
-    grub2-mkconfig -o /boot/grub2/grub.cfg
-else
-    echo "Warning: $GRUB_FILE not found. If you use systemd-boot, add these kernel parameters manually:"
-    echo "  $ZSWAP_PARAMS"
+# Detect whether we are inside an Anaconda/container chroot
+IN_CHROOT=0
+if ! cmp -s /proc/1/mountinfo /proc/self/mountinfo 2>/dev/null; then
+    IN_CHROOT=1
 fi
 
-# ensure no zram
+# 1. Disable zram-generator so zram doesn't compete with zswap
+mkdir -p /etc/systemd
 : > /etc/systemd/zram-generator.conf
-swapoff /dev/zram0 || true
-zramctl -r /dev/zram0 || true
+if [[ "$IN_CHROOT" -eq 0 ]]; then
+    swapoff /dev/zram0 2>/dev/null || true
+    zramctl -r /dev/zram0 2>/dev/null || true
+fi
 
-# Create a Btrfs-compatible swapfile inside the /swap subvolume.
-# Target size = min(free space / 4, 20GB). The old swapfile is removed *before*
-# measuring free space, so df already accounts for its freed bytes.
-SWAP_MAX_MB=$(( 20 * 1024 * 1024 ))
-rm -f /swap/swapfile || true
-FREE_BYTES=$(df --output=free -B1 -- /swap 2>/dev/null | tail -n1)
-[[ -z "${FREE_BYTES:-}" ]] && FREE_BYTES=0
-DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 4 ))
-(( DESIRED_MB > SWAP_MAX_MB )) && DESIRED_MB=$SWAP_MAX_MB
-(( DESIRED_MB < 1 )) && DESIRED_MB=1
-SWAP_SIZE="${DESIRED_MB}m"
-echo "Target swap size: ${DESIRED_MB} MB (free: $(( FREE_BYTES / 1024 / 1024 )) MB)"
+# 2. Apply zswap at runtime ONLY if running on a live booted system (not in %post chroot)
+if [[ "$IN_CHROOT" -eq 0 && -d /sys/module/zswap/parameters ]]; then
+    echo "Applying zswap settings to running kernel..."
+    echo "$COMPRESSOR" > /sys/module/zswap/parameters/compressor || true
+    echo "$MAX_POOL_PERCENT" > /sys/module/zswap/parameters/max_pool_percent || true
+    echo 1 > /sys/module/zswap/parameters/enabled || true
+fi
 
-btrfs filesystem mkswapfile --size "$SWAP_SIZE" /swap/swapfile
-swapon /swap/swapfile
+# 3. Persist zswap kernel parameters across reboots (Fedora GRUB + BLS)
+GRUB_FILE="/etc/default/grub"
+if [[ -f "$GRUB_FILE" ]]; then
+    cp "$GRUB_FILE" "${GRUB_FILE}.bak"
+    sed -i -E 's/[[:space:]]*zswap\.[a-z_]+=[a-zA-Z0-9_]+//g' "$GRUB_FILE"
 
-# Enable it on boot
-echo "/swap/swapfile none swap defaults 0 0" >> /etc/fstab
+    if grep -q '^GRUB_CMDLINE_LINUX=' "$GRUB_FILE"; then
+        sed -i -E "s|^(GRUB_CMDLINE_LINUX=\"[^\"]*)\"|\1 ${ZSWAP_PARAMS}\"|" "$GRUB_FILE"
+    else
+        echo "GRUB_CMDLINE_LINUX=\"${ZSWAP_PARAMS}\"" >> "$GRUB_FILE"
+    fi
+fi
 
-echo ""
-echo "zswap is now active! Current status:"
-grep -H . /sys/module/zswap/parameters/{enabled,compressor,max_pool_percent}
+if [[ -f /etc/kernel/cmdline ]]; then
+    sed -i -E 's/[[:space:]]*zswap\.[a-z_]+=[a-zA-Z0-9_]+//g' /etc/kernel/cmdline
+    sed -i -E "s|$| ${ZSWAP_PARAMS}|" /etc/kernel/cmdline
+fi
+
+if command -v grubby >/dev/null 2>&1; then
+    grubby --update-kernel=ALL --remove-args="zswap.enabled zswap.compressor zswap.max_pool_percent" || true
+    grubby --update-kernel=ALL --args="${ZSWAP_PARAMS}" || true
+fi
+
+if [[ -d /boot/grub2 ]]; then
+    grub2-mkconfig -o /boot/grub2/grub.cfg || true
+fi
+
+# 4. Create Btrfs swapfile on /swap (target = min(free_space / 4, 20 GB))
+if [[ "$(stat -f -c %T /)" == "btrfs" ]]; then
+    if [[ ! -d /swap ]]; then
+        btrfs subvolume create /swap
+    fi
+
+    if [[ "$IN_CHROOT" -eq 0 ]]; then
+        swapoff /swap/swapfile 2>/dev/null || true
+    fi
+    rm -f /swap/swapfile
+
+    SWAP_MAX_MB=$(( 20 * 1024 )) # 20,480 MB (20 GiB)
+    SWAP_MIN_MB=1024             # don't create a swapfile smaller than 1 GiB
+    FREE_BYTES=$(df --output=free -B1 -- /swap 2>/dev/null | tail -n1 | tr -d '[:space:]' || echo 0)
+    [[ -z "$FREE_BYTES" ]] && FREE_BYTES=0
+
+    DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 4 ))
+    if (( DESIRED_MB > SWAP_MAX_MB )); then
+        DESIRED_MB=$SWAP_MAX_MB
+    fi
+    if (( DESIRED_MB < SWAP_MIN_MB )); then
+        DESIRED_MB=$SWAP_MIN_MB
+    fi
+    # Never demand more than what's actually free (mkswapfile would fail)
+    FREE_MB=$(( FREE_BYTES / 1024 / 1024 ))
+    if (( DESIRED_MB > FREE_MB )); then
+        DESIRED_MB=$FREE_MB
+    fi
+
+    SWAP_SIZE="${DESIRED_MB}m"
+    echo "Creating Btrfs swapfile of ${SWAP_SIZE} (free space: ${FREE_MB} MB)..."
+    btrfs filesystem mkswapfile --size "$SWAP_SIZE" --uuid clear /swap/swapfile
+
+    if ! grep -q '^/swap/swapfile[[:space:]]' /etc/fstab; then
+        echo "/swap/swapfile none swap defaults 0 0" >> /etc/fstab
+    fi
+
+    # Only swapon when NOT inside Anaconda %post chroot
+    if [[ "$IN_CHROOT" -eq 0 ]]; then
+        swapon /swap/swapfile
+    fi
+fi

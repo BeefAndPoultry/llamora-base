@@ -51,6 +51,17 @@ create_user_desktop_shortcuts() {
     # runs as root, so the freshly written .desktop files are root-owned; chown
     # them to the user. Best-effort per user: skip anyone whose Desktop we can't
     # populate or hand off so a single bad user never fails first boot.
+
+    # Add shortcuts to the skeleton Desktop directory for future users.
+    # This ensures new accounts created after the first install will have
+    # the desktop shortcuts automatically copied from /etc/skel.
+    local skel_dest="/etc/skel/Desktop"
+    if "${SCRIPT_DIR}/create-shortcuts.sh" "${skel_dest}"; then
+        echo "Created desktop shortcuts in ${skel_dest} for future users."
+    else
+        echo "CREATE-SHORTCUTS: failed for skeleton directory; skipping." >&2
+    fi
+
     for home in /home/*/; do
         [ -d "${home}" ] || continue
         user="$(basename "${home}")"

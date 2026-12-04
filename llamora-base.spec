@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.5
+Version:        0.1.6
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -217,6 +217,9 @@ fi
 %{_sysconfdir}/llamora/models-override.conf
 
 %changelog
+* Fri Dec 04 2026 - 0.1.6
+- Fixes for install in CHROOT
+
 * Fri Dec 04 2026 - 0.1.5
 - Move enable_llama_server from llamora-firstinstall.sh to llamora-postinstall.sh
   and make it idempotent (enable if absent, restart if present)
