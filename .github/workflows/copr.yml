@@ -47,11 +47,11 @@ jobs:
             /tmp/rpmbuild/SRPMS/*.src.rpm
           if-no-files-found: warn
 
-      - name: Submit to Copr
-        if: ${{ secrets.COPR_CONFIG != '' }}
-        env:
-          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
-        run: |
-          mkdir -p ~/.config
-          printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
-          copr-cli build --nowait llamora /tmp/rpmbuild/SRPMS/*.src.rpm
+      # - name: Submit to Copr
+      #   if: ${{ secrets.COPR_CONFIG != '' }}
+      #   env:
+      #     COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+      #   run: |
+      #     mkdir -p ~/.config
+      #     printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
+      #     copr-cli build --nowait llamora /tmp/rpmbuild/SRPMS/*.src.rpm
