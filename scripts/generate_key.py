@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 # generate_key.py - emit a passphrase-style API key for the local llama.cpp
-# server on stdout.
+# server on stdout. Written WITHOUT a trailing newline so the key can be
+# copy-pasted straight out of /etc/llama-cpp/apikey (all consumers strip
+# trailing whitespace anyway).
 
 import secrets
+import sys
 
 WORDS = """
 acorn airplane airport almond anchor angel
@@ -192,4 +195,4 @@ def generate_api_key():
 
 
 if __name__ == "__main__":
-    print(generate_api_key())
+    sys.stdout.write(generate_api_key())

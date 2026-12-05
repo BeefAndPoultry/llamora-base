@@ -36,7 +36,7 @@ import pwd
 
 DEFAULT_MODEL_ID = "default"
 DEFAULT_CONTEXT_WINDOW = 65536
-DEFAULT_THINKING_LEVEL = "medium"
+DEFAULT_THINKING_LEVEL = "high"
 PROVIDER = "llama.cpp"
 HOST_DEFAULT = "127.0.0.1"
 PORT_DEFAULT = 9931
@@ -159,7 +159,8 @@ def write_config(path, data):
 
 def build_configs(ctx):
     base = f"http://{ctx['host']}:{ctx['port']}"
-    model_id = ctx["model_id"]
+    model_id = DEFAULT_MODEL_ID
+    #model_id = ctx["model_id"]
     context_window = ctx["context_window"]
 
     # Connection: the credential in auth.json (kept private) carries the API key
@@ -204,7 +205,7 @@ def build_configs(ctx):
         "extensions": ["+builtin:llama.cpp"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
-        #"defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
+        "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
         "hideThinkingBlock": True, # maybe depending on computer speed
         "collapseChangelog": True,
     }

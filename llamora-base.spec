@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.9
+Version:        0.1.10
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -184,10 +184,19 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
 mkdir -p %{buildroot}%{_datadir}/kwin-scripts
 cp -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
 
-# Create directory for models-override.conf and install default config
+# Ship the hardware-detection override under both names:
+# - models-override.conf is the LIVE file, marked %config(noreplace) in %files
+#   so an upgrade never clobbers a user's hand-tuned version (an unmodified
+#   file is updated to the new default; a modified one is kept, with the new
+#   default saved alongside as .rpmnew).
+# - models-override.default.conf is an always-updated template; llamora-
+#   postinstall.sh seeds the live file from it only when the live file is
+#   missing (e.g. the user deleted it).
 mkdir -p %{buildroot}%{_sysconfdir}/llamora
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/models-override.conf \
     %{buildroot}%{_sysconfdir}/llamora/models-override.conf
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/models-override.conf \
+    %{buildroot}%{_sysconfdir}/llamora/models-override.default.conf
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5.
@@ -214,9 +223,18 @@ fi
 %{_datadir}/kwin-scripts/kwin-bridge/README.md
 %{_datadir}/kwin-scripts/kwin-bridge/metadata.json
 %{_datadir}/kwin-scripts/kwin-bridge/contents/code/main.js
-%{_sysconfdir}/llamora/models-override.conf
+%config(noreplace) %{_sysconfdir}/llamora/models-override.conf
+%{_sysconfdir}/llamora/models-override.default.conf
 
 %changelog
+* Fri Dec 04 2026 - 0.1.10
+- Ship hardware-detection overrides as models-override.default.conf instead of
+  models-override.conf so upgrades never clobber a user's live config; the
+  live file is now seeded from the default only when it is missing.
+- Keep models-override.conf owned as %config(noreplace) so upgrades preserve a
+  user's hand-tuned live config instead of rpm deleting the unowned file.
+- Added Qwen 4 35b
+
 * Fri Dec 04 2026 - 0.1.9
 - Debug zswap setup
 

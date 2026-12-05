@@ -1,12 +1,15 @@
-name: Build and Publish to Copr
+name: Build llamora-base
 
 on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
 
+# Builds the RPM in a clean fedora:45 container via build-and-install.sh.
+# The COPR_CONFIG secret that submits to Copr has never been linked, so the
+# submit step is guarded and is skipped until it is.
 jobs:
-  publish-copr:
+  build:
     runs-on: ubuntu-latest
     container:
       image: fedora:45
@@ -14,50 +17,41 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Install RPM & Copr tools
-        run: dnf5 install -y copr-cli rpm-build rpmlint
+      - name: Install build dependencies
+        # build-and-install.sh installs these with `sudo dnf install`, but sudo
+        # is absent inside the container, so install them here and pass
+        # --no-deps. The plugin compiles in the spec's %build from these flat
+        # dev packages (fedora:45 ships dnf5 as `dnf`).
+        run: |
+          dnf install -y \
+            rpm-build fedora-rpm-macros rpmautospec \
+            cmake gcc-c++ extra-cmake-modules qt6-qtbase-devel \
+            kf6-kcoreaddons-devel kf6-ki18n-devel libksysguard-devel \
+            lm_sensors-devel systemd-rpm-macros copr-cli
 
-      - name: Build ksystemstats llama.cpp plugin (compile)
-        # Compile the native sensor plugin from source. Build runs in
-        # plugins/ksystemstats-llamacpp/build/, a subdirectory of the checkout;
-        # CMake's VCS probe stops at the container mount boundary and bails out
-        # ("not a git repository"), so GIT_DISCOVERY_ACROSS_FILESYSTEM lets it
-        # cross filesystems and find the repo root.
+      - name: Build the RPM
+        # --no-install: rpm -ivh runs %post (snapper/zswap/systemctl), which are
+        # host-specific and fail inside the container. The build itself is the
+        # CI gate; the RPM and SRPM are uploaded as artifacts below.
         run: |
           set -euo pipefail
-          export GIT_DISCOVERY_ACROSS_FILESYSTEM=1
-          # Install via CMake "Provides" specs (cmake(KF6CoreAddons), etc.) so we
-          # are immune to KF6 dev-package name drift, e.g. kf6-kcoreaddons-devel
-          # vs the older kf6-coreaddons-devel. libksysguard-devel pulls in
-          # kf6-ki18n-devel as a dependency.
-          dnf install -y gcc-c++ extra-cmake-modules qt6-qtbase-devel cmake \
-            'cmake(Qt6Core)' 'cmake(Qt6Network)' \
-            'cmake(KF6CoreAddons)' 'cmake(KF6I18n)' \
-            libksysguard-devel lm_sensors-devel
-          # libksysguard (KSysGuard::SystemStats) transitively links lm_sensors;
-          # the unversioned /usr/lib64/libsensors.so symlink ships in
-          # lm_sensors-devel (Fedora uses an underscore, not a hyphen) and is
-          # required to resolve the plugin's link input.
+          ./build-and-install.sh --no-deps --no-install
 
-          mkdir -p plugins/ksystemstats-llamacpp/build
-          cd plugins/ksystemstats-llamacpp/build
-          cmake .. -DCMAKE_BUILD_TYPE=Release
-          cmake --build . -j
+      - name: Upload RPM + SRPM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llamora-base-artifacts
+          path: |
+            /tmp/rpmbuild/RPMS/x86_64/*.rpm
+            /tmp/rpmbuild/SRPMS/*.src.rpm
+          if-no-files-found: warn
 
-
-      # - name: Lint spec file
-      #   run: rpmlint llamora-base.spec
-
-      # - name: Build SRPM
-      #   run: |
-      #     mkdir -p ~/rpmbuild/{SOURCES,SRPMS}
-      #     cp -r scripts ~/rpmbuild/SOURCES/
-      #     rpmbuild -bs llamora-base.spec
-
-      # - name: Submit to Copr
-      #   env:
-      #     COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
-      #   run: |
-      #     mkdir -p ~/.config
-      #     printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
-      #     copr-cli build --nowait llamora ~/rpmbuild/SRPMS/*.src.rpm
+      - name: Submit to Copr
+        if: ${{ secrets.COPR_CONFIG != '' }}
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          mkdir -p ~/.config
+          printf "%s\n" "$COPR_CONFIG" > ~/.config/copr
+          copr-cli build --nowait llamora /tmp/rpmbuild/SRPMS/*.src.rpm

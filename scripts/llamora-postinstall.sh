@@ -82,6 +82,33 @@ ensure_api_key() {
     fi
 }
 
+# Seed the live models-override.conf from the packaged default
+# (models-override.default.conf) only when the live file is missing. The RPM
+# ships the template under a .default name so it can always be overwritten on
+# upgrade, but never overwrites a user's existing live config.
+seed_models_override() {
+    local default_conf="/etc/llamora/models-override.default.conf"
+    local live_conf="/etc/llamora/models-override.conf"
+
+    mkdir -p /etc/llamora
+
+    if [ -f "${live_conf}" ]; then
+        log "models-override.conf already present; leaving it untouched."
+        return 0
+    fi
+
+    if [ -f "${default_conf}" ]; then
+        if cp -f "${default_conf}" "${live_conf}"; then
+            chmod 0644 "${live_conf}"
+            log "Seeded models-override.conf from the packaged default."
+        else
+            log "Could not seed models-override.conf from default; continuing." >&2
+        fi
+    else
+        log "models-override.default.conf not present; skipping live seeding." >&2
+    fi
+}
+
 # Enable and restart the llama.cpp inference server. Idempotent:
 # - If the llama-cpp package is installed, always enable the unit (so a
 #   previously masked/disabled unit gets re-enabled), then daemon-reload and
@@ -125,6 +152,11 @@ main() {
 
     # Common task: ensure API key exists (run first so it's available)
     ensure_api_key
+
+    # Common task: seed models-override.conf from the packaged default (only if
+    # missing) so a user's existing file is preserved across upgrades. Runs
+    # before llama-server is enabled so the override is live on first install.
+    seed_models_override
 
     # Get current version and check if this is first install or update
     current_version="$(get_current_version)"

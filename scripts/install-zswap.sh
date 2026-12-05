@@ -200,7 +200,7 @@ get_free_bytes() {
 
 # ── Swap sizing ──────────────────────────────────────────────────────────────
 # Detects free space and computes the desired swapfile size in MB.
-# Target = min(free_space / 4, 20 GiB), clamped to [1 GiB, free space].
+# Target = min(free_space / 10, 20 GiB), clamped to [1 GiB, free space].
 # Sets the global DESIRED_MB variable.
 compute_swap_size() {
     local free_bytes
@@ -219,7 +219,7 @@ compute_swap_size() {
     FREE_BYTES=$free_bytes
     FREE_MB=$(( FREE_BYTES / 1024 / 1024 ))
 
-    DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 4 ))
+    DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 10 ))
     if (( DESIRED_MB > SWAP_MAX_MB )); then
         DESIRED_MB=$SWAP_MAX_MB
     fi

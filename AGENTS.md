@@ -37,7 +37,9 @@ gets the complete desktop, while the ISO itself stays small.
 │   ├── agentic.sh             # -> /etc/profile.d/agentic.sh (LLAMA_BASE_URL, LLAMA_API_KEY, ctx size)
 │   ├── pi.desktop             # -> /usr/share/kio/servicemenus/pi.desktop ("Open Pi Agent Here")
 │   ├── pi-config-sync.desktop # -> /etc/xdg/autostart/pi-config-sync.desktop (per-login re-sync)
-│   └── models-override.conf   # -> /etc/llamora/models-override.conf (hardware-detection overrides)
+│   └── models-override.conf   # -> /etc/llamora/models-override.conf (%config(noreplace), the live
+                                #    file) AND /etc/llamora/models-override.default.conf (template
+                                #    used to seed the live file only if it is missing)
 ├── scripts/                   # Installed to /usr/libexec/llamora/ (all 0755)
 │   ├── llamora-postinstall.sh # Post-install/update orchestrator (calls firstinstall or update)
 │   ├── llamora-firstinstall.sh # One-time setup (snapper, zswap, shortcuts)
@@ -56,14 +58,15 @@ gets the complete desktop, while the ISO itself stays small.
 │   ├── ksystemstats-llamacpp/ # C++/Qt6/KF6 ksystemstats plugin (+ its own AGENTS.md)
 │   └── kwin-bridge/           # KWin/Script package (issue #49, Phase 1 — KWin side only)
 └── .github/workflows/
-    └── copr.yml               # CI: compiles the plugin only; publish steps commented out
+    └── copr.yml               # CI: builds the full RPM via build-and-install.sh; submits to
+                                #    Copr only when the COPR_CONFIG secret is set
 ```
 
 ## How the RPM is built and installed
 
 ### Spec highlights (`llamora-base.spec`)
 
-- `Version: 0.1.3`, `License: MIT`, sources come from the git_dir macros
+- `Version: 0.1.10`, `License: MIT`, sources come from the git_dir macros
   (`git_dir_vcs` / `git_dir_pack`), unpacked with a plain `tar` in `%prep`.
 - `%build`/`%install` build the `ksystemstats-llamacpp` plugin with CMake
   (`kcoreaddons_add_plugin` via `CMakeLists.txt`) and install it to
@@ -76,6 +79,10 @@ gets the complete desktop, while the ISO itself stays small.
   `/etc/skel/.local/share/plasma-systemmonitor/` so every user gets it.
 - `kwin-bridge` is copied with `mkdir` + `cp -r` (no `-r` on `install`) into
   `/usr/share/kwin-scripts/kwin-bridge/`.
+- `data/models-override.conf` is installed under **two** names: the live
+  `/etc/llamora/models-override.conf`, owned as `%config(noreplace)` so an
+  upgrade never clobbers a user's hand-tuned file, and
+  `/etc/llamora/models-override.default.conf`, an always-updated template.
 - `%files` lists the plugin `.so` and metadata, the libexec scripts, the
   service/sysconfig files, the desktop entries, and the kwin-bridge files
   **individually** — if you add a file under `plugins/kwin-bridge/`, remember
@@ -95,13 +102,19 @@ fi
 
 `llamora-postinstall.sh` performs (in order):
 1. **Ensure API key** (every install/update): generates it if missing.
-2. **Dispatch**: checks `/var/lib/llamora/.initialized` marker:
+2. **Seed models-override.conf** (every install/update): copies
+   `/etc/llamora/models-override.default.conf` to the live `models-override.conf`
+   only when the live file is missing. On a normal upgrade the live file is
+   already owned by the RPM as `%config(noreplace)`, so this is a no-op; it
+   only matters when the live file was deleted. A user's hand-tuned file is
+   preserved across upgrades either way (the shipped `.default` is always
+   overwritten).
+3. **Dispatch**: checks `/var/lib/llamora/.initialized` marker:
    - **First install**: runs `llamora-firstinstall.sh`, then writes the marker.
    - **Subsequent installs**: runs `llamora-update.sh`.
-3. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after** dispatch so `models.ini` is up-to-date (updated by `llama-server.service` on first install or restart on update).
+4. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after** dispatch so `models.ini` is up-to-date (updated by `llama-server.service` on first install or restart on update).
 
 A failing first-install does **not** write the marker, so setup is retried on a
-later package install; a failing update hook fails the transaction.
 later package install; a failing update hook fails the transaction.
 
 ### First install — `llamora-firstinstall.sh`
@@ -114,7 +127,7 @@ see the llamora repo's `AGENTS.md`). It performs, in order:
 1. **snapper** — creates btrfs root/home configs, enables their timers,
    enables `grub-btrfsd`, takes a baseline snapshot.
 2. **zswap** — via `install-zswap.sh` (runtime sysfs + GRUB persistence +
-   btrfs swapfile in `/swap`, sized min(free/4, 20 GB); disables zram).
+   btrfs swapfile in `/swap`, sized min(free/10, 20 GB); disables zram).
 3. **llama-server** — `systemctl enable --now llama-server.service`, guarded by
    `rpm -q llama-cpp` so a minimal install without llama.cpp still succeeds.
 4. **desktop shortcuts** — runs `create-shortcuts.sh` (system-wide copies plus
@@ -132,6 +145,43 @@ skips silently when the service is absent and never fails the update.
 
 **Note:** pi-config-sync is now handled by `llamora-postinstall.sh` on every
 install/update, not just in the update hook.
+
+## Building the RPM locally
+
+The spec is written for the Copr build system and relies on `%autorelease` plus
+`{{{ git_dir_pack }}}`/`{{{ git_dir_vcs }}}` placeholders that stock rpmbuild
+won't expand, and `%setup`'s `--strip-components=1` expects a tarball with a
+single top-level dir of the version name. `build-and-install.sh` (repo root,
+mode 0755) handles all of it end-to-end: it installs the deps, reads the
+`Version:` from the spec, archives the **working tree** (tracked *and*
+untracked files — git is not required) with a single `llamora-base-<version>/`
+prefix straight into `SOURCES/` (minus `.git` metadata and local build
+artifacts), stages the spec (injecting the placeholders in
+a build copy only — the committed spec stays untouched so the Copr path keeps
+working), builds, and installs with `rpm --nosignature` (so the missing GPG
+signature doesn't abort the transaction before `%post` runs), then runs the
+`%post` install/update orchestration.
+
+```bash
+./build-and-install.sh             # build + install (needs root)
+./build-and-install.sh --no-install   # build only
+./build-and-install.sh --no-deps      # skip dependency installation
+```
+
+`RPMBUILD_ROOT` overrides the rpmbuild layout (default `/tmp/rpmbuild`; note
+stock rpmbuild's `_topdir` defaults to `$HOME/rpmbuild`, so the script passes
+`--define "_topdir ${RPMBUILD_ROOT}"` explicitly). Because it archives the
+working tree (untracked files included), uncommitted local edits build without
+needing a commit or `git add`. The two
+things still worth remembering by hand:
+
+- **Never commit a spec edit that hardcodes `Source0`.** The tarball path is
+  injected in a build copy only — committing it would break Copr's
+  `{{{ git_dir_pack }}}` substitution.
+- **The tarball needs a leading dir.** With no leading directory, `--strip
+  components=1` strips the *real* top-level dirs (`data/`, `scripts/`,
+  `plugins/`, …), flattening the tree. The script always uses the single
+  `llamora-base-<version>/` prefix (what `git_dir_pack` produces for Copr).
 
 ## The runtime stack in detail
 
@@ -260,12 +310,14 @@ polling-vs-event-driven decision remain open per issue #49.
 
 ## CI — `.github/workflows/copr.yml`
 
-Despite the name, the workflow currently only **compiles** the
-ksystemstats plugin from source (in a `fedora:45` container) as a build
-sanity check. The `rpmlint`, SRPM-build and `copr-cli build` steps are
-**commented out**, so pushing here does not publish anything to Copr — the RPM
-is built and submitted to Copr manually (or by re-enabling those steps with a
-`COPR_CONFIG` secret). Triggers: pushes to `main` and `v*` tags.
+Triggers: pushes to `main` and `v*` tags. In a `fedora:45` container it
+installs the build deps, then builds the full RPM via
+`build-and-install.sh --no-deps --no-install` (build-only: `rpm -ivh`'s `%post`
+is host-specific — snapper/zswap/systemctl — and fails inside the container),
+uploads the RPM + SRPM as artifacts, and submits to Copr.
+
+The Copr submit step runs only when the `COPR_CONFIG` secret is set; until it
+is linked the step is skipped (see the workflow).
 
 ## Conventions and gotchas
 
@@ -274,6 +326,11 @@ is built and submitted to Copr manually (or by re-enabling those steps with a
 - **`%files` is explicit**: new scripts under `scripts/` are covered by the
   `*.sh`/`*.py` globs, but anything new under `plugins/kwin-bridge/` or a new
   `data/` file must be added to `%files` (and usually to `%install`).
+- **Building locally**: the spec is written for Copr (`%autorelease` + Copr
+  placeholders). Build+install with `./build-and-install.sh` — it handles the
+  deps, the `llamora-base-<version>/` tarball prefix and placeholder injection
+  (see *Building the RPM locally* above). Do **not** commit a spec edit that
+  hardcodes `Source0`.
 - **Scripts are installed 0755**: keep shebangs correct; Python scripts must
   stay executable (the spec chmods them explicitly).
 - **Paths**: runtime scripts live under `/usr/libexec/llamora/`, config under

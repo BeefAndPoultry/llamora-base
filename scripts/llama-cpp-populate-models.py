@@ -232,7 +232,7 @@ def has_enough_space(tier, disk_gb):
     return disk_gb >= needed
 
 
-def write_models_ini(model):
+def write_models_ini(model, sleep_idle_seconds=None):
     lines = []
     lines.append("""
 [*]
@@ -247,9 +247,12 @@ cpu-moe = true
 cache-ram = 2000
 reasoning-budget = 5000
 reasoning-budget-message = ' [Reasoning budget exhausted. Proceeding to final response...]'
-predict = 50000
+predict = 50000""")
 
-    """)
+    # Add sleep-idle-seconds if specified
+    if sleep_idle_seconds is not None:
+        lines.append(f"sleep-idle-seconds = {sleep_idle_seconds}")
+    lines.append('')
 
     # TODO: read the /home/*/.llama-cpp/models.ini of every user, parse their contents, and add them to a `models` dictionary along with the `model` in the argument of this function
     
@@ -280,11 +283,14 @@ def parse_bool(value):
 def load_override_conf():
     """Load override settings from /etc/llamora/models-override.conf.
     
-    Returns a dict with optional keys: mem_gb, vram_gb, disk_gb, write.
+    Returns a dict with optional keys: mem_gb, vram_gb, disk_gb, write, sleep_idle_seconds.
     Returns empty dict if config file doesn't exist or can't be parsed.
     
     ``write`` (bool) controls whether a selected preset is written to
     models.ini; set write=false to keep a hand-tuned models.ini untouched.
+    
+    ``sleep_idle_seconds`` (int) enables automatic server shutdown after being
+    idle for the specified number of seconds. Disabled by default.
     """
     overrides = {}
     if not os.path.isfile(OVERRIDE_CONF):
@@ -333,6 +339,12 @@ def load_override_conf():
                     except ValueError:
                         print(f"Warning: invalid write value '{value}' in {OVERRIDE_CONF}; "
                               "expected true/false", file=sys.stderr)
+                elif key in ('sleep-idle-seconds', 'sleep_idle_seconds'):
+                    try:
+                        overrides['sleep_idle_seconds'] = int(value)
+                    except ValueError:
+                        print(f"Warning: invalid sleep-idle-seconds value '{value}' in {OVERRIDE_CONF}; "
+                              "expected integer", file=sys.stderr)
                 else:
                     print(f"Warning: unknown key '{key}' in {OVERRIDE_CONF}", file=sys.stderr)
     except (OSError, IOError) as e:
@@ -366,6 +378,9 @@ def main(argv=None):
     # an existing, possibly hand-tuned models.ini untouched
     no_write = "--no-write" in argv or config_overrides.get('write') is False
 
+    # sleep-idle-seconds from config file (disabled by default)
+    sleep_idle_seconds = config_overrides.get('sleep_idle_seconds')
+
     if dry_run:
         print("Dry run selected model preset only (no models.ini written)")
     elif no_write:
@@ -387,7 +402,7 @@ def main(argv=None):
             tier["alias"] = "default"
             print('Selected model preset:', repr(tier))
             if not dry_run and not no_write:
-                write_models_ini(tier)
+                write_models_ini(tier, sleep_idle_seconds)
             return 0
 
     print("No matching tier found", file=sys.stderr)
@@ -395,6 +410,36 @@ def main(argv=None):
 
 
 # TODO: next llama release we can do https://huggingface.co/bartowski/Inkling-2-Mini-GGUF ? but it's a bit slower with more active params, might at least be better for people with 16GB RAM 12+GB RAM?
+
+add_model_tier({
+    "name": "qwen4-35b",
+    "hf-repo": "unsloth/Qwen4-35B-A3B-GGUF",
+    # Shard 1 of 2; llama.cpp reads the shard count from the GGUF header and pulls the sibling
+    "hf-file": "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+    "load-on-startup": True,
+    "cpu-moe": True,
+    "spec-type": "none",
+    # Context/ubatch mirror Tiel's IQ4_XS base tier, which shares this 35B-A3B MoE layout
+    "ctx-size": 73728,
+    "cache-type-k": "q8_0",
+    "cache-type-v": "q8_0",
+    "cache-ram": 2500,
+    "min_ram_gb": 30,
+    "tiers": [
+        # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
+        {"min_ram_gb": 44, "min_vram_gb": 30, "min_space": 125, "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 2048, "cpu-moe": None, "cache-ram": 4000},
+        # 31 GB RAM / 22 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
+        {"min_ram_gb": 31, "min_vram_gb": 22, "min_space": 125, "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 3072, "moe-cache-mib": 10000, "cache-ram": 3000},
+        # 31 GB RAM / 15 GB VRAM - Q8 KV offload to CPU
+        {"min_ram_gb": 31, "min_vram_gb": 15, "min_space": 125, "ctx-size": 81920, "ubatch-size": 2048, "moe-cache-mib": 6000, "moe-cache-cpu-share": 0.2},
+        # 31 GB RAM / 11.5 GB VRAM - Q8 KV offload to CPU
+        {"min_ram_gb": 31, "min_vram_gb": 11.5, "min_space": 125, "ctx-size": 79872, "ubatch-size": 2048, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5},
+        # 30 GB RAM / 9 GB VRAM
+        {"min_vram_gb": 9, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5},
+        # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
+        {"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 1536, "moe-cache-mib": 1800, "moe-cache-cpu-share": 0.8},
+    ],
+})
 
 add_model_tier({
     "name": "tiel-35b",
@@ -493,11 +538,11 @@ add_model_tier({
     "cache-type-k": "q8_0",
     "cache-type-v": "q8_0",
     "cache-ram": 2500,
-    "min_ram_gb": 15,
-    "min_vram_gb": 5.5,
+    "min_ram_gb": 14,
     "min_space": 90, # don't let downloads fill up the user's drive
     "tiers": [
-        {"ubatch-size": 2048, "moe-cache-mib": 2000, "moe-cache-cpu-share": 0.8},
+        {"min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 2500, "moe-cache-cpu-share": 0.5},
+        {"min_vram_gb": 5.5, "ubatch-size": 2048, "moe-cache-mib": 1000, "moe-cache-cpu-share": 0.8},
     ],
 })
 
