@@ -19,7 +19,7 @@ Nice=19
 
 # (Re)generate models.ini from the host's RAM/VRAM specs as this dynamic user
 # (StateDirectory=/var/lib/llama-cpp is writable by it).
-ExecStartPre=/usr/bin/python3 /usr/libexec/llamora/llama-cpp-populate-models.py
+ExecStartPre=+/usr/bin/python3 /usr/libexec/llamora/llama-cpp-populate-models.py
 
 # 2. Runs as root (+) to sync /root/.pi/agent/ configs from the newly generated models.ini
 ExecStartPre=+/usr/libexec/llamora/pi-config-sync.py

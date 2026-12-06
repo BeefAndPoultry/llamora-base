@@ -10,6 +10,8 @@ VRAM is read from "dedicated video memory" via `glxinfo`. If that
 string is unavailable the script tries `nvidia-smi`, then AMD/Intel sysfs, and
 finally falls back to 0 GiB so only integrated/no-gpu tiers are considered.
 """
+import configparser
+import glob
 import os
 import shutil
 import subprocess
@@ -18,6 +20,7 @@ import sys
 MODELS_INI = "/var/lib/llama-cpp/models.ini"
 # llama.cpp HF cache root (matches the llama-server service's HF cache path)
 HF_CACHE = "/var/cache/llama-server/huggingface/hub"
+USER_MODELS_GLOB = "/home/*/.llama-cpp/models.ini"
 # Optional config file for overriding hardware detection values
 OVERRIDE_CONF = "/etc/llamora/models-override.conf"
 # Directory whose total disk size is used for model selection
@@ -232,6 +235,44 @@ def has_enough_space(tier, disk_gb):
     return disk_gb >= needed
 
 
+def collect_user_models():
+    """Parse the /home/*/.llama-cpp/models.ini of every user.
+
+    Returns ``{model_name: (source_path, {key: value})}`` for every model
+    section found in any user's file; the ``[*]`` global section is skipped
+    (the system preset supplies its own globals). Model names must be unique:
+    a name defined in more than one user file keeps the first definition
+    (files are read in sorted order) and warns about the clash. Files that
+    cannot be read or parsed are skipped with a warning.
+
+    Note: this script normally runs as the llama-server DynamicUser, which
+    cannot read private home directories (0700), so per-user models are only
+    picked up when the script runs as root (or the homes are readable).
+    """
+    models = {}
+    for path in sorted(glob.glob(USER_MODELS_GLOB)):
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str  # preserve original key case
+        try:
+            # read_file() (unlike read()) raises on unreadable files so we
+            # can warn instead of silently skipping them.
+            with open(path, encoding="utf-8") as fh:
+                parser.read_file(fh)
+        except (OSError, configparser.Error) as exc:
+            print(f"Warning: could not parse {path}: {exc}", file=sys.stderr)
+            continue
+        for section in parser.sections():
+            if section == "*":
+                continue
+            if section in models:
+                print(f"Warning: model '{section}' in {path} clashes with "
+                      f"{models[section][0]}; keeping the first definition",
+                      file=sys.stderr)
+                continue
+            models[section] = (path, dict(parser.items(section)))
+    return models
+
+
 def write_models_ini(model, sleep_idle_seconds=None):
     lines = []
     lines.append("""
@@ -253,13 +294,32 @@ predict = 50000""")
     if sleep_idle_seconds is not None:
         lines.append(f"sleep-idle-seconds = {sleep_idle_seconds}")
     lines.append('')
-
-    # TODO: read the /home/*/.llama-cpp/models.ini of every user, parse their contents, and add them to a `models` dictionary along with the `model` in the argument of this function
     
-    lines.append(f"[{model['name']}]")
-    for key in model:
-        if key not in ("name", "min_ram_gb", "min_vram_gb", "min_space"):
-            value = model[key]
+    # Add the models users configured in /home/*/.llama-cpp/models.ini so they
+    # stay served alongside the system-selected one. The selected model's
+    # section comes first (pi-config-sync treats the first non-'*' section as
+    # the active preset). Names must be unique: a user model clashing with the
+    # selected model's name is skipped with a warning rather than merged or
+    # overriding it.
+    models = {
+        model["name"]: {
+            key: value for key, value in model.items()
+            if key not in ("name", "min_ram_gb", "min_vram_gb", "min_space")
+        },
+    }
+    for name, (path, params) in collect_user_models().items():
+        if name in models:
+            print(f"Warning: model '{name}' in {path} clashes with the "
+                  f"selected preset model; skipping it (names must be unique)",
+                  file=sys.stderr)
+            continue
+        models[name] = params
+
+    for index, (name, params) in enumerate(models.items()):
+        if index > 0:
+            lines.append("")
+        lines.append(f"[{name}]")
+        for key, value in params.items():
             # emit booleans as lowercase true/false; everything else str()'s naturally
             value = str(value).lower() if isinstance(value, bool) else value
             lines.append(f"{key} = {value}")
@@ -437,7 +497,7 @@ add_model_tier({
         # 30 GB RAM / 9 GB VRAM
         {"min_vram_gb": 9, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
-        {"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 1536, "moe-cache-mib": 1800, "moe-cache-cpu-share": 0.8},
+        {"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 2100, "moe-cache-cpu-share": 0.8},
     ],
 })
 

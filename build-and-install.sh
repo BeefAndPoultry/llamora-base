@@ -132,7 +132,11 @@ fi
 [ "$(id -u)" -eq 0 ] || { echo "error: install needs root" >&2; exit 1; }
 
 echo ">>> installing ${BIN_RPM}"
-rpm -ivh \
+# -U (upgrade), not -i (install): with -i --force, installing a newer version
+# over an existing one can leave BOTH versions in the rpmdb (seen with
+# 0.1.9 -> 0.1.10). -U cleanly replaces the old version; --replacepkgs still
+# allows reinstalling the identical version.
+rpm -Uvh \
     --nodeps \
     --force \
     --replacefiles \
