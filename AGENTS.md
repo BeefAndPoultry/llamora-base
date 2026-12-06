@@ -127,7 +127,7 @@ see the llamora repo's `AGENTS.md`). It performs, in order:
 1. **snapper** — creates btrfs root/home configs, enables their timers,
    enables `grub-btrfsd`, takes a baseline snapshot.
 2. **zswap** — via `install-zswap.sh` (runtime sysfs + GRUB persistence +
-   btrfs swapfile in `/swap`, sized min(free/10, 20 GB); disables zram).
+   btrfs swapfile in `/swap`, sized min(free/10, 24 GB, RAM size); disables zram).
 3. **llama-server** — `systemctl enable --now llama-server.service`, guarded by
    `rpm -q llama-cpp` so a minimal install without llama.cpp still succeeds.
 4. **desktop shortcuts** — runs `create-shortcuts.sh` (system-wide copies plus

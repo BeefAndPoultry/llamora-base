@@ -6,7 +6,7 @@ COMPRESSOR="zstd"
 MAX_POOL_PERCENT="25"
 ZSWAP_PARAMS="zswap.enabled=1 zswap.compressor=${COMPRESSOR} zswap.max_pool_percent=${MAX_POOL_PERCENT}"
 
-SWAP_MAX_MB=$(( 20 * 1024 )) # 20,480 MB (20 GiB)
+SWAP_MAX_MB=$(( 24 * 1024 )) # 24,576 MB (24 GiB)
 SWAP_MIN_MB=1024             # don't create a swapfile smaller than 1 GiB
 
 # ── Runtime state (populated by parse_args / detect_chroot / resolve_paths) ──
@@ -198,9 +198,24 @@ get_free_bytes() {
     return 0
 }
 
+# ── RAM detection ────────────────────────────────────────────────────────────
+# Detects total RAM in MB from /proc/meminfo (MemTotal, in kB).
+# Sets the global RAM_MB variable (0 if detection fails).
+get_ram_mb() {
+    local mem_total_kb=""
+    mem_total_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo "")
+    if [[ "$mem_total_kb" =~ ^[0-9]+$ ]] && (( mem_total_kb > 0 )); then
+        RAM_MB=$(( mem_total_kb / 1024 ))
+        debug "RAM detected: ${RAM_MB} MB"
+    else
+        RAM_MB=0
+        debug "RAM detection failed; not applying the RAM cap"
+    fi
+}
+
 # ── Swap sizing ──────────────────────────────────────────────────────────────
 # Detects free space and computes the desired swapfile size in MB.
-# Target = min(free_space / 10, 20 GiB), clamped to [1 GiB, free space].
+# Target = min(free_space / 10, 24 GiB, RAM size), clamped to [1 GiB, free space].
 # Sets the global DESIRED_MB variable.
 compute_swap_size() {
     local free_bytes
@@ -219,9 +234,15 @@ compute_swap_size() {
     FREE_BYTES=$free_bytes
     FREE_MB=$(( FREE_BYTES / 1024 / 1024 ))
 
+    get_ram_mb
+
     DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 10 ))
     if (( DESIRED_MB > SWAP_MAX_MB )); then
         DESIRED_MB=$SWAP_MAX_MB
+    fi
+    # Never make swap bigger than RAM.
+    if (( RAM_MB > 0 && DESIRED_MB > RAM_MB )); then
+        DESIRED_MB=$RAM_MB
     fi
     if (( DESIRED_MB < SWAP_MIN_MB )); then
         DESIRED_MB=$SWAP_MIN_MB
@@ -232,7 +253,7 @@ compute_swap_size() {
         DESIRED_MB=$FREE_MB
     fi
 
-    debug "Swap sizing: free=${FREE_MB} MB, desired=${DESIRED_MB} MB, min=${SWAP_MIN_MB} MB, max=${SWAP_MAX_MB} MB"
+    debug "Swap sizing: free=${FREE_MB} MB, ram=${RAM_MB} MB, desired=${DESIRED_MB} MB, min=${SWAP_MIN_MB} MB, max=${SWAP_MAX_MB} MB"
 }
 
 # ── Zram teardown ────────────────────────────────────────────────────────────
