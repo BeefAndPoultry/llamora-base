@@ -159,8 +159,8 @@ def write_config(path, data):
 
 def build_configs(ctx):
     base = f"http://{ctx['host']}:{ctx['port']}"
-    model_id = DEFAULT_MODEL_ID
-    #model_id = ctx["model_id"]
+    #model_id = DEFAULT_MODEL_ID
+    model_id = ctx["model_id"]
     context_window = ctx["context_window"]
 
     # Connection: the credential in auth.json (kept private) carries the API key
