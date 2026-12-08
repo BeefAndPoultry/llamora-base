@@ -288,7 +288,7 @@ cpu-moe = true
 cache-ram = 2000
 reasoning-budget = 5000
 reasoning-budget-message = ' [Reasoning budget exhausted. Proceeding to final response...]'
-predict = 50000""")
+predict = 25000""")
 
     # Add sleep-idle-seconds if specified
     if sleep_idle_seconds is not None:

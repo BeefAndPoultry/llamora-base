@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.10
+Version:        0.1.11
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -227,6 +227,10 @@ fi
 %{_sysconfdir}/llamora/models-override.default.conf
 
 %changelog
+* Tue Dec 08 2026 - 0.1.11
+- pi settings fix images and default tools
+- Custom models.ini files
+
 * Fri Dec 04 2026 - 0.1.10
 - Ship hardware-detection overrides as models-override.default.conf instead of
   models-override.conf so upgrades never clobber a user's live config; the

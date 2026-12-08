@@ -181,7 +181,7 @@ Type=Application
 Name=llama-server Logs
 Comment=Follow the systemd logs for the llama.cpp inference server
 Icon=utilities-terminal
-Exec=sudo journalctl -n 1000 -f -u llama-server.service
+Exec=journalctl -n 1000 -f -u llama-server.service
 Terminal=true
 Categories=System;Utility;'
 

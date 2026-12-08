@@ -193,6 +193,7 @@ def build_configs(ctx):
                         "reasoning": True,
                         "contextWindow": context_window,
                         #"maxTokens": max(256, context_window // 16),
+                        #"input": ["text", "image"],
                     }
                 ],
             }
@@ -203,11 +204,15 @@ def build_configs(ctx):
         "lastChangelogVersion": "1.6.0",
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
+        "defaultTools": ["+grep", "+find", "+ls"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
         "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
         "hideThinkingBlock": True, # maybe depending on computer speed
         "collapseChangelog": True,
+        "images": {
+            "autoResize": false # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails
+        }
     }
 
     return {
