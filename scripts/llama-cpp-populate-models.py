@@ -237,7 +237,7 @@ def disable_cow_and_compression():
 
     try:
         subprocess.run(
-            [chattr, "+C", "-c", cache_dir],
+            ["chattr", "+C", "-c", cache_dir],
             check=True, capture_output=True, text=True, timeout=10,
         )
     except subprocess.CalledProcessError as exc:
