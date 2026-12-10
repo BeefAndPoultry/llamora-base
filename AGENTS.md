@@ -195,8 +195,9 @@ things still worth remembering by hand:
 - `Nice=19` so the server never starves the desktop.
 - `After/Wants=network-online.target systemd-udev-settle.service
   nvidia-persistenced.service`; `ConditionFileIsExecutable=/usr/bin/llama-server`.
-- `ExecStartPre=/usr/bin/python3 /usr/libexec/llamora/llama-cpp-populate-models.py`
-  — regenerates `models.ini` for the dynamic user.
+- `ExecStartPre=+/usr/bin/python3 /usr/libexec/llamora/llama-cpp-populate-models.py`
+  — runs as **root** (`+`): regenerates `models.ini` and clears the btrfs
+  copy-on-write/compression flags on the model cache dir (see Model selection).
 - `ExecStartPre=+/usr/libexec/llamora/pi-config-sync.py` — runs as **root**
   (`+`) to sync `/root/.pi/agent/` from the fresh models.ini.
 - `ExecStart=/usr/libexec/llamora/llama-cpp-launcher.sh`, `Restart=on-failure`.
@@ -231,6 +232,11 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
   from a registry (e.g. tiel-35b IQ4_XS/IQ3_XXS, MiniCPM5-15B, lfm3-1.7b).
 - Writes `/var/lib/llama-cpp/models.ini` (the preset llama-server loads);
   skips the write when the chosen tier is already cached or space is short.
+- Best-effort `chattr +C -c` on the model cache dir (`/var/cache/private/llama-server`)
+  on every run: on btrfs the NoCoW flag is inherited by newly downloaded model
+  GGUFs and disables compression, keeping them off the copy-on-write path.
+  Needs root (the `+` on the unit's `ExecStartPre`); silently skips on
+  non-btrfs or when `chattr` is missing.
 - Honours `/etc/llamora/models-override.conf` (`mem_gb`, `vram_gb`,
   `disk_gb`, `write=false` to protect a hand-tuned models.ini).
   Command-line flags (`--mem-gb` etc.) still take precedence when run

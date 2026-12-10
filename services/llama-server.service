@@ -17,8 +17,8 @@ EnvironmentFile=-/etc/sysconfig/llama-server
 # Reduce CPU priority so the server does not starve the desktop of resources.
 Nice=19
 
-# (Re)generate models.ini from the host's RAM/VRAM specs as this dynamic user
-# (StateDirectory=/var/lib/llama-cpp is writable by it).
+# (Re)generate models.ini from the host's RAM/VRAM specs. Runs as root (+) so it
+# can also clear the btrfs copy-on-write/compression flags on the model cache dir.
 ExecStartPre=+/usr/bin/python3 /usr/libexec/llamora/llama-cpp-populate-models.py
 
 # 2. Runs as root (+) to sync /root/.pi/agent/ configs from the newly generated models.ini

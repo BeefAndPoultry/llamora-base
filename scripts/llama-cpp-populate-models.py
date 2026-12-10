@@ -219,6 +219,35 @@ def model_is_cached(tier):
     return False
 
 
+def disable_cow_and_compression():
+    """Best-effort: turn off copy-on-write and compression on the model cache.
+
+    On btrfs the NoCoW flag set on a directory is inherited by every file
+    created beneath it, and NoCoW files are never compressed, so applying it
+    once -- before llama-server downloads/writes any model -- keeps model files
+    off the copy-on-write path (less fragmentation and write overhead). Needs
+    root: the llama-server service runs this script via ``ExecStartPre=+``.
+
+    Never fails the service: skips when chattr is unavailable and logs a warning
+    when the filesystem doesn't support the flags (e.g. non-btrfs).
+    """
+    # llama.cpp cache root (the llama-server service sets CacheDirectory=llama-server
+    # and exports XDG_CACHE_HOME to it); model GGUFs are downloaded underneath.
+    cache_dir = "/var/cache/private/llama-server"
+
+    try:
+        subprocess.run(
+            [chattr, "+C", "-c", cache_dir],
+            check=True, capture_output=True, text=True, timeout=10,
+        )
+    except subprocess.CalledProcessError as exc:
+        # Non-fatal: e.g. the filesystem does not support the flags.
+        detail = (exc.stderr or "").strip() or str(exc)
+        print(f"Warning: chattr +C -c {cache_dir} failed: {detail}", file=sys.stderr)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"Warning: could not run chattr on {cache_dir}: {exc}", file=sys.stderr)
+
+
 def has_enough_space(tier, disk_gb):
     """Whether we have enough space (or an already-cached model) for this tier.
 
@@ -440,6 +469,11 @@ def main(argv=None):
 
     # sleep-idle-seconds from config file (disabled by default)
     sleep_idle_seconds = config_overrides.get('sleep_idle_seconds')
+
+    # Keep the model cache off the btrfs copy-on-write/compressed path. Done on
+    # every service start (idempotent, no-op on non-btrfs) before llama-server
+    # downloads anything, so new model files inherit the NoCoW flag.
+    disable_cow_and_compression()
 
     if dry_run:
         print("Dry run selected model preset only (no models.ini written)")
