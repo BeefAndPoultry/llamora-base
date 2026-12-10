@@ -246,6 +246,8 @@ def disable_cow_and_compression():
         print(f"Warning: chattr +C -c {cache_dir} failed: {detail}", file=sys.stderr)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"Warning: could not run chattr on {cache_dir}: {exc}", file=sys.stderr)
+    except Exception as exc:
+        print(f"Warning: unexpected error while setting chattr on {cache_dir}: {exc}", file=sys.stderr)
 
 
 def has_enough_space(tier, disk_gb):

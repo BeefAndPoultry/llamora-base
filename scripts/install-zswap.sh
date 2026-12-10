@@ -215,7 +215,7 @@ get_ram_mb() {
 
 # ── Swap sizing ──────────────────────────────────────────────────────────────
 # Detects free space and computes the desired swapfile size in MB.
-# Target = min(free_space / 10, 24 GiB, RAM size), clamped to [1 GiB, free space].
+# Target = min(free_space / 20, 24 GiB, RAM size), clamped to [1 GiB, free space].
 # Sets the global DESIRED_MB variable.
 compute_swap_size() {
     local free_bytes
@@ -236,7 +236,7 @@ compute_swap_size() {
 
     get_ram_mb
 
-    DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 10 ))
+    DESIRED_MB=$(( FREE_BYTES / 1024 / 1024 / 20 ))
     if (( DESIRED_MB > SWAP_MAX_MB )); then
         DESIRED_MB=$SWAP_MAX_MB
     fi

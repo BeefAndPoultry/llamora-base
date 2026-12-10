@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.12
+Version:        0.1.13
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -227,6 +227,10 @@ fi
 %{_sysconfdir}/llamora/models-override.default.conf
 
 %changelog
+* Thur Dec 10 2026 - 0.1.13
+- Fixed chattr
+- Tweaked zswap sizing
+
 * Wed Dec 09 2026 - 0.1.12
 - Tweak pi default settings
 - Disable compression and CoW for models cache
