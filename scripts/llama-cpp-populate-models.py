@@ -13,6 +13,7 @@ finally falls back to 0 GiB so only integrated/no-gpu tiers are considered.
 import configparser
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -111,34 +112,102 @@ def parse_eglinfo_vram():
     return renderbuffer
 
 
+def detect_vram_mb():
+    """Total + free VRAM in MiB from ``llama-server --list-devices``.
+
+    The service's own device list is authoritative for this host and reports
+    ``NAME: GPU (totalMiB, freeMiB)``. We take the max total and the min free
+    across devices (multiple GPUs are rare here). Returns (total_mib, free_mib);
+    (0, 0) when the command is unavailable.
+    """
+    llama = shutil.which("llama-server")
+    if not llama:
+        return 0, 0
+    try:
+        out = subprocess.run(
+            [llama, "--list-devices"], capture_output=True, text=True, timeout=10
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0, 0
+    pat = re.compile(
+        r"^\s*(\S+):\s+(?:.*?)\s+\((\d+)\s*MiB,\s*(\d+)\s*MiB free\)"
+    )
+    totals, frees = [], []
+    for line in out.splitlines():
+        m = pat.match(line)
+        if m:
+            totals.append(int(m.group(2)))
+            frees.append(int(m.group(3)))
+    if not totals:
+        return 0, 0
+    return max(totals), min(frees)
+
+
 def detect_vram_gb():
     """Best-effort VRAM in GiB. Returns 0 when detection fails entirely."""
-    vram = parse_eglinfo_vram()
-    if vram is not None:
-        return vram
+    total, free = detect_vram_mb()
+    if total:
+        return total / 1024.0
+    return parse_eglinfo_vram() or 0.0
 
-    nvidia_smi = shutil.which("nvidia-smi")
-    if nvidia_smi:
-        try:
-            out = subprocess.run(
-                [nvidia_smi, "--query-gpu=memory.total",
-                 "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=10
-            ).stdout.strip().splitlines()
-            if out:
-                return float(out[0].replace(",", "")) / 1024.0
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
 
-    for path in ("/sys/class/drm/card0/device/mem_info_vram_total",
-                 "/sys/class/drm/card/device/mem_info_vram_total"):
-        try:
-            with open(path) as fh:
-                return int(fh.read().strip()) / (1024 ** 3)
-        except (OSError, ValueError):
-            continue
+# Pre-measured footprints from `llama-fit-params --hf-repo ... --hf-file ... -ngl 999 -fitp on --log-disable`.
+# Keyed by (name, hf-file, cpu-moe, ctx, ubatch, ctk, ctv, moe-mib, share); values are
+# (dev_model, dev_ctx, dev_comp, host_model, host_ctx, host_comp) in MiB.
+# Columns of the fit-params output: NAME model_mb context_mb compute_mb (MiB).
+# model_mb = weights, context_mb = KV cache, compute_mb = compute/workspace buffer.
+BASE_CPU_MOE = {"qwen4-35b": True, "minicpm5-15b": True, "lfm3-1.7b": False}
+VRAM_LOOKUP = {
+    ("qwen4-35b", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", True, 131072, 2048, None, None, None, None): (2441, 3263, 2080, 30536, 0, 210),
+    ("qwen4-35b", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", True, 131072, 3072, None, None, 10000, None): (2441, 13260, 2080, 30536, 0, 210),
+    ("qwen4-35b", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", True, 81920, 2048, "q8_0", "q8_0", 6000, 0.2): (2441, 8060, 2079, 30536, 0, 161),
+    ("qwen4-35b", "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", True, 79872, 2048, "q8_0", "q8_0", 4000, 0.5): (2441, 6010, 2079, 30536, 0, 159),
+    ("qwen4-35b", "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", True, 65536, 2048, "q8_0", "q8_0", 3000, 0.5): (2324, 4661, 2143, 26651, 0, 145),
+    ("qwen4-35b", "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", True, 65536, 768, "q8_0", "q8_0", 2100, 0.8): (2324, 3761, 780, 26651, 0, 55),
+    ("minicpm5-15b", "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", True, 65536, 2048, "q8_0", "q8_0", 3000, 0.5): (1185, 954, 1340, 8132, 0, 320),
+    ("minicpm5-15b", "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", True, 65536, 2048, "q8_0", "q8_0", 1000, 0.8): (1185, 1889, 1340, 8132, 0, 320),
+    ("minicpm5-15b", "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", True, 65536, 2048, "q8_0", "q8_0", 2000, 0.7): (1185, 2949, 1340, 8132, 0, 320),
+    ("minicpm5-15b", "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", True, 65536, 2048, "q8_0", "q8_0", 1000, 0.8): (1185, 1889, 1340, 8132, 0, 320),
+    ("lfm3-1.7b", "LFM3-1.7B-Q6_K.gguf", False, 65536, None, None, None, None, None): (1353, 791, 1329, 205, 0, 329),
+    ("lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", False, 65536, None, "q8_0", "q8_0", None, None): (993, 421, 1329, 205, 0, 329),
+    ("lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", False, 65536, None, "q8_0", "q8_0", None, None): (993, 421, 1329, 205, 0, 329),
+    ("lfm3-1.7b", "LFM3-1.7B-QAD-Q4_0.gguf", False, 32768, None, "q8_0", "q8_0", None, None): (993, 217, 1201, 205, 0, 201),
+}
 
-    return 0.0
+
+def _lookup_key(tier):
+    return (tier.get("name"), tier.get("hf-file"), _effective_cpu_moe(tier),
+            tier.get("ctx-size"), tier.get("ubatch-size"),
+            tier.get("cache-type-k"), tier.get("cache-type-v"),
+            tier.get("moe-cache-mib"), tier.get("moe-cache-cpu-share"))
+
+
+def _effective_cpu_moe(tier):
+    return tier.get("cpu-moe", BASE_CPU_MOE.get(tier.get("name"), False))
+
+
+def get_model_vram_mb(tier):
+    """Device VRAM (MiB) for a tier's config, from the pre-measured lookup."""
+    entry = VRAM_LOOKUP.get(_lookup_key(tier))
+    if entry:
+        return entry[0] + entry[1] + entry[2]
+    return 0
+
+
+def get_model_ram_mb(tier):
+    """Host RAM (MiB) for a tier's config, from the pre-measured lookup."""
+    entry = VRAM_LOOKUP.get(_lookup_key(tier))
+    if entry:
+        return entry[3] + entry[4] + entry[5]
+    return 0
+
+
+def get_model_vram_size(tier):
+    """Breakdown (model_mb, context_mb, compute_mb) for a tier's device VRAM."""
+    entry = VRAM_LOOKUP.get(_lookup_key(tier))
+    if entry:
+        return entry[0], entry[1], entry[2]
+    return (0, 0, 0)
 
 
 # Global list of expanded model presets. add_model_tier() fills this in from
@@ -489,20 +558,49 @@ def main(argv=None):
     print(f"Detected {mem_gb:.1f} GiB RAM, {vram_gb:.1f} GiB VRAM, "
           f"{disk_gb:.1f} GiB total disk on {DISK_SIZE_DIR}")
 
-    for tier in _registry:
-        if mem_gb >= tier["min_ram_gb"] and vram_gb >= tier["min_vram_gb"]:
-            if not has_enough_space(tier, disk_gb):
-                print(f"Skipping {tier['name']}: only "
-                      f"{disk_gb:.1f} GiB total disk", file=sys.stderr)
-                continue
-            tier["alias"] = "default"
-            print('Selected model preset:', repr(tier))
-            if not dry_run and not no_write:
-                write_models_ini(tier, sleep_idle_seconds)
-            return 0
+    # VRAM budget: use up to min(85% of total VRAM, 95% of currently free VRAM).
+    vram_total_mb, vram_free_mb = detect_vram_mb()
+    target_mb = min(0.85 * vram_total_mb, 0.95 * vram_free_mb)
+    print(f"VRAM budget: {vram_total_mb} MiB total, {vram_free_mb} MiB free, "
+          f"target = min(85% total, 95% free) = {target_mb:.0f} MiB "
+          f"({target_mb / 1024:.2f} GiB)")
 
-    print("No matching tier found", file=sys.stderr)
-    return 1
+    candidates = []
+    for tier in _registry:
+        if mem_gb < tier["min_ram_gb"]:
+            continue
+        if not has_enough_space(tier, disk_gb):
+            print(f"Skipping {tier['name']}: only {disk_gb:.1f} GiB total disk", file=sys.stderr)
+            continue
+        vram_mb = get_model_vram_mb(tier)
+        if vram_mb == 0:
+            print(f"Skipping {tier['name']}: no VRAM measurement", file=sys.stderr)
+            continue
+        if vram_gb < tier["min_vram_gb"]:
+            print(f"Skipping {tier['name']}: only {vram_gb:.1f} GiB VRAM, "
+                  f"need {tier['min_vram_gb']:.1f} GiB", file=sys.stderr)
+            continue
+        candidates.append((vram_mb, tier))
+
+    if not candidates:
+        print("No matching tier found", file=sys.stderr)
+        return 1
+
+    # Best fit: the largest footprint that still fits the VRAM budget; if the
+    # budget is too tight for any tier, fall back to the smallest (least demanding).
+    candidates.sort(key=lambda pair: pair[0])
+    fit = [p for p in candidates if p[0] <= target_mb]
+    chosen_tier = (fit[-1] if fit else candidates[0])[1]
+
+    tier = chosen_tier
+    tier["alias"] = "default"
+    dev_model, dev_ctx, dev_comp = get_model_vram_size(tier)
+    print('Selected model preset:', repr(tier))
+    print(f"  device VRAM: model={dev_model} MB, context={dev_ctx} MB, "
+          f"compute={dev_comp} MB (total {dev_model + dev_ctx + dev_comp} MB)")
+    if not dry_run and not no_write:
+        write_models_ini(tier, sleep_idle_seconds)
+    return 0
 
 
 # TODO: next llama release we can do https://huggingface.co/bartowski/Inkling-2-Mini-GGUF ? but it's a bit slower with more active params, might at least be better for people with 16GB RAM 12+GB RAM?
