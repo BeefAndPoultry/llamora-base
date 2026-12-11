@@ -214,7 +214,7 @@ def build_configs(ctx):
             "autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails
         },
         "compaction": {
-            "enabled": true,
+            "enabled": True,
             "reserveTokens": 16384,
             "keepRecentTokens": 10000, # default is 20,000 but that compacts too often
         }
