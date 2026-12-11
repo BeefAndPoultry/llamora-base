@@ -188,21 +188,32 @@ Categories=System;Utility;'
 # Nvidia driver installation shortcuts (for GTX 16XX/RTX and older GTX 9XX/10XX GPUs)
 write_desktop "${DEST}/install-nvidia-drivers-modern.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
-Name=Install Nvidia Drivers (GTX 16XX/RTX)
+Name=Install RTX/16XX Drivers
 Comment=Install Nvidia drivers for GTX 16XX and RTX series GPUs
 Icon=nvidia-settings
-Exec=sudo dnf install -y akmod-nvidia xorg-x11-drv-nvidia-cuda
+Exec=sudo /usr/libexec/llamora/install-rtx-drivers.sh
 Terminal=true
 Categories=System;Settings;HardwareSettings;'
 
 write_desktop "${DEST}/install-nvidia-drivers-legacy.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
-Name=Install Nvidia Drivers (GTX 9XX/10XX)
+Name=Install GTX 9XX/10XX Drivers
 Comment=Install Nvidia 580xx drivers for older GTX 9XX and 10XX series GPUs
 Icon=nvidia-settings
-Exec=sudo dnf install xorg-x11-drv-nvidia-580xx akmod-nvidia-580xx
+Exec=sudo /usr/libexec/llamora/install-gtx-drivers.sh
 Terminal=true
 Categories=System;Settings;HardwareSettings;'
+
+# Build llama.cpp with the CUDA backend (installs the toolkit, builds and installs
+# the binaries to /usr/local, symlinking them over the llama-cpp RPM's copies).
+write_desktop "${DEST}/build-llama-cpp-cuda.desktop" "${EXEC_MODE}" '[Desktop Entry]
+Type=Application
+Name=Build llama.cpp CUDA
+Comment=Build llama.cpp with the CUDA backend and install to /usr/local
+Icon=utilities-terminal
+Exec=sudo /usr/libexec/llamora/build-llama-cpp-cuda.sh
+Terminal=true
+Categories=Development;Utility;'
 
 # Unload the LLM model to free VRAM (useful before gaming or GPU-intensive tasks)
 write_desktop "${DEST}/unload-llm.desktop" "${EXEC_MODE}" '[Desktop Entry]

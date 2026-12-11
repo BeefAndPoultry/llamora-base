@@ -533,74 +533,10 @@ add_model_tier({
         # 30 GB RAM / 9 GB VRAM
         {"min_vram_gb": 9, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
-        {"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 2100, "moe-cache-cpu-share": 0.8},
+        #{"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 768, "moe-cache-mib": 2100, "moe-cache-cpu-share": 0.8},
     ],
 })
 
-add_model_tier({
-    "name": "tiel-35b",
-    "hf-repo": "peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF",
-    "hf-file": "Tiel-Coder-35B-A3B-UD-Q4_K_XL.gguf",
-    "load-on-startup": True,
-    "cpu-moe": True,
-    # KV cache is q8_0 from 11.5GB VRAM up; tiers below that are unquantized KV
-    "cache-type-k": "q8_0",
-    "cache-type-v": "q8_0",
-    "cache-ram": 2500,
-    "min_space": 110, # 110GB total disk size required for the model
-    "tiers": [
-        # 44GB RAM / 30GB VRAM - high-end discrete GPU (unquantized KV, deeper ctx)
-        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 2048, "cpu-moe": None, "cache-ram": 4000},
-        # 31GB RAM / 22GB VRAM (unquantized KV, deeper ctx)
-        {"min_ram_gb": 31, "min_vram_gb": 22,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 3072, "moe-cache-mib": 10000, "cache-ram": 3000},
-        # 31GB RAM / 15GB VRAM - Q8 KV offload to CPU
-        {"min_ram_gb": 31, "min_vram_gb": 15,   "ctx-size": 81920, "ubatch-size": 2048, "moe-cache-mib": 6000, "moe-cache-cpu-share": 0.2},
-        # 31GB RAM / 11.5GB VRAM
-        {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872, "ubatch-size": 2048, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5},
-    ],
-})
-
-add_model_tier({
-    "name": "tiel-35b",
-    "hf-repo": "peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF",
-    "hf-file": "Tiel-Coder-35B-A3B-UD-IQ4_XS.gguf",
-    "load-on-startup": True,
-    "cpu-moe": True,
-    "ctx-size": 73728,
-    "cache-type-k": "q8_0",
-    "cache-type-v": "q8_0",
-    "cache-ram": 2500,
-    "min_ram_gb": 30,
-    "min_space": 100, # 100GB total disk size required for the model
-    "tiers": [
-        {"min_vram_gb": 10.5, "ubatch-size": 3072, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5},
-        {"min_vram_gb": 9.5,  "ubatch-size": 3072, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.6},
-    ],
-})
-
-add_model_tier({
-    "name": "tiel-35b",
-    "hf-repo": "peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF",
-    "hf-file": "Tiel-Coder-35B-A3B-UD-IQ3_XXS.gguf",
-    "load-on-startup": True,
-    "cpu-moe": True,
-    # Tieliq3_xxs batch 1024 65536 q8 4.3GB, batch 4096 5.4GB
-    "ctx-size": 65536,
-    "cache-type-k": "q8_0",
-    "cache-type-v": "q8_0",
-    "min_space": 95, # 95GB total disk size required for the model
-    "tiers": [
-        {"min_ram_gb": 20, "min_vram_gb": 9.5, "ubatch-size": 3072, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5, "cache-ram": 2500, "ctx-size": 73728},
-        {"min_ram_gb": 15, "min_vram_gb": 9.5, "ubatch-size": 3072, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5, "cache-ram": 1500}, # 16GB RAM 10GB VRAM
-        {"min_ram_gb": 20, "min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 2700, "moe-cache-cpu-share": 0.6, "cache-ram": 2500},
-        {"min_ram_gb": 15, "min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 2700, "moe-cache-cpu-share": 0.6, "cache-ram": 1500},
-    ],
-})
-
-# https://huggingface.co/peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF?show_file_info=Tiel-Coder-35B-A3B-UD-Q2_K_XL.gguf
-# 65536 5.2GB, 131072 5.8GB, 262144 7.1GB Q8 KV, 131072 at full KV 7GB
-# https://huggingface.co/peculiar-ragdoll/Tiel-Coder-35B-A3B-GGUF-MTP?show_file_info=Tiel-Coder-35B-A3B-MTP-UD-Q2_K_XL.gguf
-# MTP adds 0.4GB?
 #{
 #    "name": "gemma4-e4b",
 #    "hf-repo": "google/gemma-4-E4B-it-qat-q4_0-gguf",
@@ -611,18 +547,6 @@ add_model_tier({
 #    "min_ram_gb": 11,
 #    "min_vram_gb": 7.5,
 #}
-
-# TODO: test Ling 3.0 Tiny 8b-a1b and Ornith 1.5 9b, ling has really slow prefill at depth maybe it will be fixed?
-# ling 65536 q8 1024 ubatch-size 6GB, n-cpu-moe 2.4 GB
-# add_model_tier({
-#     "name": "ling-3-0-tiny",
-#     "hf-repo": "bartowski/Ling-3.0-tiny-GGUF",
-#     "hf-file": "Ling-3.0-tiny-Q4_K_M.gguf",
-#     "load-on-startup": True,
-#     "tiers": [
-#         {"ctx-size": 65536, "cache-type-k": "q8_0", "cache-type-v": "q8_0", "ubatch-size": 1024, "n-cpu-moe": 999, "moe-cache-mib": 3000, "cache-ram": 2000, "min_ram_gb": 15, "min_vram_gb": 7.5},
-#     ],
-# })
 
 add_model_tier({
     "name": "minicpm5-15b",
@@ -637,7 +561,9 @@ add_model_tier({
     "min_ram_gb": 14,
     "min_space": 90, # don't let downloads fill up the user's drive
     "tiers": [
-        {"min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 2500, "moe-cache-cpu-share": 0.5},
+        {"min_ram_gb": 22, "min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5, "cache-ram": 4000,},
+        {"min_ram_gb": 22, "min_vram_gb": 5.5, "ubatch-size": 2048, "moe-cache-mib": 1000, "moe-cache-cpu-share": 0.8, "cache-ram": 4000,},
+        {"min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 2000, "moe-cache-cpu-share": 0.7},
         {"min_vram_gb": 5.5, "ubatch-size": 2048, "moe-cache-mib": 1000, "moe-cache-cpu-share": 0.8},
     ],
 })
@@ -666,8 +592,10 @@ add_model_tier({
     "cache-type-v": "q8_0",
     "tiers": [
         {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 80, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": None, "cache-type-v": None, "cache-ram": 1600},
-        {"min_ram_gb": 7, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 800}, # GTX 970
-        {"min_ram_gb": 0, "min_vram_gb": 0,    "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "ctx-size": 32768, "cache-ram": 600, "reasoning-budget": 1000},
+        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 3000}, # GTX 970
+        {"min_ram_gb": 11, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 1600}, # GTX 970
+        {"min_ram_gb": 7,  "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 800}, # GTX 970
+        {"min_ram_gb": 0,  "min_vram_gb": 0,    "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "ctx-size": 32768, "cache-ram": 600, "reasoning-budget": 1000},
     ],
 })
 

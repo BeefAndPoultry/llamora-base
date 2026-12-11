@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.13
+Version:        0.1.14
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -21,6 +21,7 @@ BuildRequires:  lm_sensors-devel
 BuildRequires:  systemd-rpm-macros
 
 # Add any RPM dependencies you want installed and kept updated on user machines:
+Requires:       cmake
 Requires:       curl
 Requires:       jq
 Requires:       snapper
@@ -227,7 +228,16 @@ fi
 %{_sysconfdir}/llamora/models-override.default.conf
 
 %changelog
-* Thur Dec 10 2026 - 0.1.13
+* Fri Dec 11 2026 - 0.1.14
+- Update desktop shortcuts: add Build llama.cpp (CUDA) entry and point the Nvidia
+  driver install shortcuts at the new install-rtx-drivers.sh / install-gtx-drivers.sh
+  scripts
+- Ship install-rtx-drivers.sh (RTX / GTX 16XX series) and install-gtx-drivers.sh
+  (older GTX 9XX/10XX 580xx) as /usr/libexec/llamora helpers
+- Fix LLM Unload shortcuts
+- Tweak pi settings
+
+* Thu Dec 10 2026 - 0.1.13
 - Fixed chattr
 - Tweaked zswap sizing
 

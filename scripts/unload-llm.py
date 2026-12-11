@@ -55,15 +55,15 @@ def get_api_key():
 
 
 def get_server_info():
-    """Get host, port, and model from config files."""
+    """Get host, port, and the active model preset from config files."""
     sysconfig = read_env_file(SERVICES_CONFIG_PATH)
     host = sysconfig.get("LLAMA_HOST") if sysconfig else None
     port = sysconfig.get("LLAMA_PORT") if sysconfig else None
-    
+
     host = host or HOST_DEFAULT
     port = int(port) if port and port.isdigit() else PORT_DEFAULT
-    
-    # Try to read the model ID from models.ini
+
+    # Try to read the model ID from models.ini (the active preset section).
     model_id = None
     models_ini = Path("/var/lib/llama-cpp/models.ini")
     if models_ini.exists():
@@ -72,7 +72,7 @@ def get_server_info():
             parser = configparser.ConfigParser(interpolation=None, strict=False)
             parser.optionxform = str
             parser.read(models_ini, encoding="utf-8")
-            
+
             # Get the first non-* section (the active model)
             for section in parser.sections():
                 if section != "*":
@@ -80,33 +80,57 @@ def get_server_info():
                     break
         except Exception:
             pass
-    
+
     return host, port, model_id
+
+
+def fetch_loaded_model(base_url, api_key):
+    """Return the id of a currently loaded model, or None.
+
+    Prefers the OpenAI-compatible /v1/models listing (status: loaded), then
+    the router's GET /models listing, then the active preset from models.ini.
+    """
+    candidates = []
+    for endpoint in ("/v1/models", "/models"):
+        try:
+            req = urllib.request.Request(
+                base_url + endpoint,
+                headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                doc = json.loads(resp.read().decode())
+            entries = doc.get("data", [])
+            for entry in entries:
+                status = (entry.get("status") or {}).get("value")
+                if status == "loaded":
+                    candidates.append(entry.get("id"))
+        except urllib.error.HTTPError as exc:
+            # 404 means the endpoint isn't available on this server; try the next.
+            if exc.code != 404:
+                continue
+        except Exception:
+            continue
+
+    if candidates:
+        return candidates[0]
+
+    # Nothing is reported as loaded; fall back to the active preset so the user
+    # can unload an explicitly loaded model by name.
+    return get_server_info()[2]
 
 
 def unload_model(host, port, api_key, model_id=None):
     """Unload the model from the llama.cpp server.
-    
+
     If model_id is provided, unloads that specific model.
-    Otherwise, tries to unload the currently loaded model.
+    Otherwise, tries to unload the currently loaded model (auto-detected).
     """
     base_url = f"http://{host}:{port}"
-    
+
     # If we don't have a model ID, try to get it from the server
     if not model_id:
-        try:
-            req = urllib.request.Request(
-                f"{base_url}/v1/models",
-                headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode())
-                models = data.get("data", [])
-                if models:
-                    model_id = models[0].get("id")
-        except Exception:
-            pass
-    
+        model_id = fetch_loaded_model(base_url, api_key)
+
     if not model_id:
         print("No model ID found. The server may not have a model loaded.")
         print("You can try specifying the model manually with --model")
@@ -133,17 +157,19 @@ def unload_model(host, port, api_key, model_id=None):
                 print(f"✓ Successfully unloaded model: {model_id}")
                 print("VRAM has been freed.")
                 return True
-            else:
-                print(f"✗ Server returned unsuccessful response: {result}")
-                return False
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
+            print(f"✗ Server returned unsuccessful response: {result}")
+            return False
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace").strip()
+        if exc.code == 400 and detail:
+            print(f"✗ Server rejected the request: {detail}")
+        elif exc.code == 404:
             print(f"✗ Model not found or already unloaded: {model_id}")
         else:
-            print(f"✗ HTTP error {e.code}: {e.reason}")
+            print(f"✗ HTTP error {exc.code}: {exc.reason}")
         return False
-    except Exception as e:
-        print(f"✗ Failed to unload model: {e}")
+    except Exception as exc:
+        print(f"✗ Failed to unload model: {exc}")
         return False
 
 
@@ -167,15 +193,16 @@ def main():
     
     args = parser.parse_args()
     
-    # Get server info from config
+    # Get server info and API key from config files.
     config_host, config_port, config_model = get_server_info()
-    
-    # Override with command-line args if provided
-    host = args.host or config_host
-    port = args.port or config_port
-    model_id = args.model or config_model
-    
     api_key = get_api_key()
+    base_url = f"http://{args.host or config_host or HOST_DEFAULT}:{args.port or config_port or PORT_DEFAULT}"
+    
+    # Override with command-line args if provided; otherwise prefer the model
+    # currently loaded on the server, then the active preset from models.ini.
+    host = args.host or config_host or HOST_DEFAULT
+    port = args.port or config_port or PORT_DEFAULT
+    model_id = args.model or fetch_loaded_model(base_url, api_key) or config_model
     
     print(f"Connecting to llama.cpp server at {host}:{port}")
     if model_id:
