@@ -45,6 +45,14 @@ API_KEY_PATH = "/etc/llama-cpp/apikey"
 SERVICES_CONFIG_PATH = "/etc/sysconfig/llama-server"
 MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
 
+# Template shipped alongside the package; installed to /usr/share/llamora/.
+APPEND_SYSTEM_PATH = "/usr/share/llamora/APPEND_SYSTEM.md"
+# System-wide skills directory (installed by the RPM); PI discovers skills from
+# configured locations including this one. We ensure the user's skills dir
+# exists so local skills take precedence where present.
+SKILLS_DIR_PATH = "/usr/share/llamora/skills"
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -201,10 +209,10 @@ def build_configs(ctx):
     }
 
     settings = {
-        "lastChangelogVersion": "1.6.0",
+        "lastChangelogVersion": "1.9.1",
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
-        "defaultTools": ["+grep", "+find", "+ls"],
+        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+skill_manage"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
         "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
@@ -216,14 +224,33 @@ def build_configs(ctx):
         "compaction": {
             "enabled": True,
             "reserveTokens": 16384,
-            "keepRecentTokens": 10000, # default is 20,000 but that compacts too often
-        }
+            "keepRecentTokens": 16384, # default is 20,000 but that compacted too often, except we're using pi-tuck now
+        },
+        "radiusIntroShown": True, # hide the advertisement
+        "packages": [
+            "npm:pi-tuck",
+            "npm:@narumitw/pi-caffeinate",
+            "npm:@bacnh85/pi-selfskills",
+        ],
+    }
+
+    tuck = {
+        "footer": False,
+        "modelCheck": False,
+    }
+
+    caffeinate = {
+        "mode": "sleep",
+        "quiet": False,
+        "updatedAt": 1796980034781
     }
 
     return {
         "auth.json": auth,
         "models.json": models,
         "settings.json": settings,
+        "pi-tuck.json": tuck,
+        "pi-caffeinate.json": caffeinate,
     }
 
 
@@ -277,6 +304,69 @@ def _chown_tree(path, uid, gid):
         pass
 
 
+def _read_append_system_template():
+    """Return the APPEND_SYSTEM.md template content."""
+    with open(APPEND_SYSTEM_PATH, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _write_append_system(agent_dir):
+    """Create or update APPEND_SYSTEM.md in ``agent_dir``.
+
+    If the file is missing, it is created from the installed template.
+    If the file exists but its contents differ from the template, it is
+    overwritten so that future releases pick up template changes. If the
+    contents already match the template, nothing is written (no-op).
+
+    Returns True when a file was written, False when it already existed
+    with matching content or was missing-but-not-created.
+    """
+    path = os.path.join(agent_dir, "APPEND_SYSTEM.md")
+    template = _read_append_system_template()
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                existing = handle.read()
+        except OSError:
+            existing = None
+        if existing == template:
+            return False
+    os.makedirs(agent_dir, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(template)
+    return True
+
+
+def _write_agents(agent_dir):
+    """Create an empty AGENTS.md in ``agent_dir`` if it is missing.
+
+    Returns True when a file was written, False when it already existed.
+    """
+    path = os.path.join(agent_dir, "AGENTS.md")
+    if os.path.exists(path):
+        return False
+    os.makedirs(agent_dir, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("")
+    return True
+
+
+def _ensure_user_skills_dir(agent_dir):
+    """Ensure the user's ~/.pi/agent/skills/ directory exists.
+
+    Returns True when the directory was created, False when it already existed.
+    Never fails — any error is swallowed so sync_home stays resilient.
+    """
+    path = os.path.join(agent_dir, "skills")
+    if os.path.exists(path):
+        return False
+    try:
+        os.makedirs(path, exist_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def sync_home(home):
     if not home or not os.path.isdir(home):
         print(f"pi-config-sync: skipping, no such user home '{home}'")
@@ -288,16 +378,49 @@ def sync_home(home):
 
     wrote = 0
     for name, data in configs.items():
-        if write_config(os.path.join(agent_dir, name), data):
+        try:
+            if write_config(os.path.join(agent_dir, name), data):
+                wrote += 1
+        except Exception as exc:
+            print(f"pi-config-sync: warning: write_config({name!r}) failed: {exc}")
+
+    # APPEND_SYSTEM.md tells Pi to append these instructions to its system prompt.
+    # Create it if missing so every Llamora user gets the basic stack info.
+    try:
+        if _write_append_system(agent_dir):
             wrote += 1
+    except Exception as exc:
+        print(f"pi-config-sync: warning: _write_append_system({agent_dir!r}) failed: {exc}")
+
+    # AGENTS.md is the file the agent writes important system/user notes to.
+    # Initialize it if missing so every Llamora user has the template from day one.
+    try:
+        if _write_agents(agent_dir):
+            wrote += 1
+    except Exception as exc:
+        print(f"pi-config-sync: warning: _write_agents({agent_dir!r}) failed: {exc}")
+
+    # Ensure the user's skills directory exists so local skills take precedence
+    # over any system-wide skills installed by the RPM.
+    try:
+        _ensure_user_skills_dir(agent_dir)
+    except Exception as exc:
+        print(f"pi-config-sync: warning: _ensure_user_skills_dir({agent_dir!r}) failed: {exc}")
 
     # Any file we (or a previous run) created as root under this home is owned by
     # root; hand the tree back to its user so it stays usable without sudo.
-    owner = _home_owner(home)
+    try:
+        owner = _home_owner(home)
+    except Exception as exc:
+        print(f"pi-config-sync: warning: _home_owner({home!r}) failed: {exc}")
+        owner = None
     if owner is not None:
-        _chown_tree(home, owner[0], owner[1])
+        try:
+            _chown_tree(home, owner[0], owner[1])
+        except Exception as exc:
+            print(f"pi-config-sync: warning: _chown_tree({home!r}) failed: {exc}")
 
-    print(f"pi-config-sync: wrote {wrote} of {len(configs)} file(s) to {agent_dir}")
+    print(f"pi-config-sync: wrote {wrote} of {len(configs) + 2} file(s) to {agent_dir}")
     return True
 
 
@@ -364,7 +487,10 @@ def main(argv=None):
     args = parse_args(argv if argv is not None else sys.argv[1:])
 
     if args.home:
-        sync_home(args.home)
+        try:
+            sync_home(args.home)
+        except Exception as exc:
+            print(f"pi-config-sync: warning: sync_home({args.home!r}) failed: {exc}")
         return 0
 
     # No explicit target: follow $HOME for the current login, or enumerate every
@@ -375,10 +501,11 @@ def main(argv=None):
         home = os.environ.get("HOME")
         homes = [home] if home else []
 
-    synced = False
     for home in homes:
-        if sync_home(home):
-            synced = True
+        try:
+            sync_home(home)
+        except Exception as exc:
+            print(f"pi-config-sync: warning: sync_home({home!r}) failed: {exc}")
 
     return 0 if homes else 1
 

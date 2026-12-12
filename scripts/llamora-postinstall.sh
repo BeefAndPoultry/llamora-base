@@ -200,6 +200,9 @@ main() {
     # Common task: sync pi configs (must run after dispatch so models.ini is up-to-date)
     sync_pi_configs
 
+    # Common task: install and configure the KDE-AI-Chat widget
+    python3 "${SCRIPT_DIR}/kde-aichat-install.py" || log "KDE-AI-Chat widget setup skipped; continuing." >&2
+
     log "Post-install/update processing complete"
 }
 

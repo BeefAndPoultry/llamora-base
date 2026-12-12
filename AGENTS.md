@@ -15,8 +15,8 @@ no files, no scripts — built from `dummy.spec` in the llamora repo) purely so
 the first `dnf upgrade` replaces it with the **real** RPM from the Copr repo
 `beefandpoultry/llamora-base`. This repo produces that real RPM.
 
-As of version 0.1.1, everything that used to live in the llamora repo's `root/`
-overlay was moved here and is now packaged by this RPM:
+Everything that used to live in the llamora repo's `root/` overlay is now
+packaged by this RPM:
 
 - the `llama-server` systemd unit and its sysconfig,
 - the launcher, model-populate, pi-config-sync and API-key scripts,
@@ -66,7 +66,7 @@ gets the complete desktop, while the ISO itself stays small.
 
 ### Spec highlights (`llamora-base.spec`)
 
-- `Version: 0.1.10`, `License: MIT`, sources come from the git_dir macros
+- Sources come from the git_dir macros
   (`git_dir_vcs` / `git_dir_pack`), unpacked with a plain `tar` in `%prep`.
 - `%build`/`%install` build the `ksystemstats-llamacpp` plugin with CMake
   (`kcoreaddons_add_plugin` via `CMakeLists.txt`) and install it to
@@ -87,6 +87,7 @@ gets the complete desktop, while the ISO itself stays small.
   service/sysconfig files, the desktop entries, and the kwin-bridge files
   **individually** — if you add a file under `plugins/kwin-bridge/`, remember
   to add it to `%files` as well.
+
 ### `%post` — install/update orchestration
 
 The spec's `%post` delegates to `llamora-postinstall.sh`, which handles the
@@ -112,7 +113,9 @@ fi
 3. **Dispatch**: checks `/var/lib/llamora/.initialized` marker:
    - **First install**: runs `llamora-firstinstall.sh`, then writes the marker.
    - **Subsequent installs**: runs `llamora-update.sh`.
-4. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after** dispatch so `models.ini` is up-to-date (updated by `llama-server.service` on first install or restart on update).
+4. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after**
+   dispatch so `models.ini` is up-to-date (updated by `llama-server.service` on first
+   install or restart on update).
 
 A failing first-install does **not** write the marker, so setup is retried on a
 later package install; a failing update hook fails the transaction.
@@ -120,9 +123,7 @@ later package install; a failing update hook fails the transaction.
 ### First install — `llamora-firstinstall.sh`
 
 Run once by `llamora-postinstall.sh` on first install (which itself runs when
-the dummy RPM is replaced during the first `dnf upgrade` — triggered by the
-anaconda post-install or by `agentic-firstboot.service` on an installed system,
-see the llamora repo's `AGENTS.md`). It performs, in order:
+the dummy RPM is replaced during the first `dnf upgrade`). It performs, in order:
 
 1. **snapper** — creates btrfs root/home configs, enables their timers,
    enables `grub-btrfsd`, takes a baseline snapshot.
@@ -219,8 +220,7 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
 
 - Refuses to start if `/var/lib/llama-cpp/models.ini` is missing or empty.
 - Ensures `LLAMA_CACHE` exists when set.
-- Appends `--api-key-file /etc/llama-cpp/apikey` when the key file exists
-  (skipped when absent so the service still starts without a key).
+- Appends `--api-key-file /etc/llama-cpp/apikey` when the key file exists.
 - `exec`s `/usr/bin/llama-server --models-preset $LLAMA_PRESET --host
   $LLAMA_HOST --port $LLAMA_PORT $LLAMA_ARGS` (host defaults to `127.0.0.1`,
   port to `9931`).
@@ -251,18 +251,25 @@ root — it chowns the result to the home owner):
   `LLAMA_HOST`/`LLAMA_PORT` in `/etc/sysconfig/llama-server`.
 - `~/.pi/agent/models.json` — provider/model catalog from the active preset in
   `/var/lib/llama-cpp/models.ini` (model id + context window).
-- `~/.pi/agent/settings.json` — default provider/model/thinking level.
+- `~/.pi/agent/settings.json` — default provider/modeling level.
 
-When it runs:
+### Plasma pi-agent widget — updates script
 
-- `llama-server.service` `ExecStartPre=+` (as root) on every service start.
-- Every package install/update via `llamora-postinstall.sh`.
-- Every KDE login via the autostart entry
-  `/etc/xdg/autostart/pi-config-sync.desktop`
-  (`Exec=/usr/bin/python3 /usr/libexec/llamora/pi-config-sync.py`,
-  `OnlyShowIn=KDE;`, `NoDisplay=true`).
+The pi-agent widget (`org.kde.plasma.kdeaichat`) is installed by
+`kde-aichat-install.py` (called from `llamora-postinstall.sh`). Rather than
+modifying the user's `appletsrc` file directly, the widget is also auto-injected
+into the bottom panel via a Plasma **updates script**.
 
-Missing source files degrade to safe defaults so it never blocks startup.
+**Script:** `scripts/llamora-add-pi-widget.js`
+**Installed to:** `/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/llamora-add-pi-widget.js`
+
+On the user's first login, Plasma runs this script which:
+1. Finds the bottom panel (`panels()[i].location === "bottom")`).
+2. Looks for the system tray widget (`org.kde.plasma.systemtray`) to insert just
+   before it — so the pi-agent widget sits between the Application Launcher and
+   System Tray.
+3. If no tray is found, appends to the end of the panel.
+4. Skips if the widget is already present (idempotent).
 
 ### API key
 
@@ -280,16 +287,12 @@ Missing source files degrade to safe defaults so it never blocks startup.
 Writes 7 entries, never clobbering existing files: the web UI link
 (`http://127.0.0.1:9931`), pi, pi-readonly (bwrap sandbox), sudo-pi,
 pi-sudo-readonly, an apikey file link, and a journalctl -f service watcher.
-`Type=Link` entries for Desktop dirs; `Type=Application` (xdg-open wrapper)
-for applications dirs.
 
 ### Environment — `data/agentic.sh`
 
-Installed to `/etc/profile.d/agentic.sh`; exports `LLAMA_BASE_URL` (from
-sysconfig), `LLAMA_API_KEY` (from `/etc/llama-cpp/apikey`) and
-`LLAMA_MAX_CTX_SIZE` (from the active preset in models.ini) so any shell or
-OpenAI-compatible client can reach the server without reading pi's per-user
-config. Degrades to safe defaults when files are missing.
+Installed to `/etc/profile.d/agentic.sh`; exports `LLAMA_BASE_URL`, `LLAMA_API_KEY`
+and `LLAMA_MAX_CTX_SIZE` so any shell or OpenAI-compatible client can reach the
+server without reading pi's per-user config.
 
 ### ksystemstats plugin — `plugins/ksystemstats-llamacpp/`
 
@@ -332,34 +335,12 @@ is linked the step is skipped (see the workflow).
 - **`%files` is explicit**: new scripts under `scripts/` are covered by the
   `*.sh`/`*.py` globs, but anything new under `plugins/kwin-bridge/` or a new
   `data/` file must be added to `%files` (and usually to `%install`).
-- **Building locally**: the spec is written for Copr (`%autorelease` + Copr
-  placeholders). Build+install with `./build-and-install.sh` — it handles the
-  deps, the `llamora-base-<version>/` tarball prefix and placeholder injection
-  (see *Building the RPM locally* above). Do **not** commit a spec edit that
-  hardcodes `Source0`.
-- **Scripts are installed 0755**: keep shebangs correct; Python scripts must
-  stay executable (the spec chmods them explicitly).
-- **Paths**: runtime scripts live under `/usr/libexec/llamora/`, config under
-  `/etc/llamora/`, models state under `/var/lib/llama-cpp/`, and the API key at
-  `/etc/llama-cpp/apikey`. Do not reintroduce `/usr/local/...` paths — the
-  llamora repo's `config.sh`/anaconda glue references the installed locations.
 - **The dummy RPM handoff**: the llamora repo installs a dummy `llamora-base`
   `0.0.1` and enables the Copr repo, so the first `dnf upgrade` pulls the real
   RPM from here. Keep the version here above `0.0.1` and keep the spec
   name `llamora-base` or the handoff breaks.
-- **License**: the spec says `MIT` (the llamora repo's `COPYING`/README
-  mention GPL-3.0 for the ISO content); keep the spec honest when adding
-  third-party code.
 - The `Requires` list contains a few duplicates (`hplip`,
   `system-config-printer-udev`) and pulls in apps the ISO deliberately trims
   (`dragon`, `elisa-player`, `plasma-discover-offline-updates`) — that is
   intentional (small ISO, complete installed system), but clean up duplicates
   when touching that section.
-
-## References
-
-- Llamora ISO repo (KIWI NG build + dummy RPM): https://github.com/BeefAndPoultry/llamora
-- Copr repo: https://copr.fedorainfracloud.org/coprs/beefandpoultry/llamora-base
-- llama.cpp: https://github.com/ggml-org/llama.cpp
-- pi coding agent: https://github.com/earendil-works/pi-coding-agent
-- ksystemstats plugin details: [`plugins/ksystemstats-llamacpp/AGENTS.md`](plugins/ksystemstats-llamacpp/AGENTS.md)

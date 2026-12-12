@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.1.15
+Version:        0.2.0
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -178,12 +178,22 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
 # pi-config-sync autostart entry; runs at KDE session login (installed by llamora-base)
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
     %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
+# Plasma updates script that auto-injects the pi-agent widget into the bottom panel
+# on every user login. Installed to the standard Plasma updates directory so
+# Plasma runs it automatically; the postinstall script also ensures it is in
+# place by copying from the repo (idempotent).
+install -D -m 0644 %{_builddir}/%{name}-%{version}/scripts/llamora-add-pi-widget.js \
+    %{buildroot}%{_datadir}/plasma/shells/org.kde.plasma.desktop/contents/updates/llamora-add-pi-widget.js
 # KWin bridge script package (KWin/Script), installed by llamora-base.
 # The build-root 'install' has no -r flag. Use mkdir + cp -r (which honours the
 # 022 umask: dirs -> 0755, files -> 0644) so the copied tree never inherits the
 # source dir's restrictive mode; no chmod needed.
 mkdir -p %{buildroot}%{_datadir}/kwin-scripts
 cp -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
+# Ship the APPEND_SYSTEM.md template (read by pi-config-sync.py at runtime).
+mkdir -p %{buildroot}%{_datadir}/llamora
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/APPEND_SYSTEM.md \
+    %{buildroot}%{_datadir}/llamora/APPEND_SYSTEM.md
 
 # Ship the hardware-detection override under both names:
 # - models-override.conf is the LIVE file, marked %config(noreplace) in %files
@@ -221,13 +231,20 @@ fi
 %{_datadir}/kio/servicemenus/pi.desktop
 %{_sysconfdir}/profile.d/agentic.sh
 %{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
+%{_datadir}/plasma/shells/org.kde.plasma.desktop/contents/updates/llamora-add-pi-widget.js
 %{_datadir}/kwin-scripts/kwin-bridge/README.md
 %{_datadir}/kwin-scripts/kwin-bridge/metadata.json
 %{_datadir}/kwin-scripts/kwin-bridge/contents/code/main.js
 %config(noreplace) %{_sysconfdir}/llamora/models-override.conf
 %{_sysconfdir}/llamora/models-override.default.conf
+/usr/share/llamora/APPEND_SYSTEM.md
 
 %changelog
+* Fri Dec 11 2026 - 0.2.0
+- Default pi extensions: pi-tuck, pi-caffeinate, and pi-selfskills
+- Default APPEND_SYSTEM.md prompt
+- Add KDE AI Chat widget
+
 * Fri Dec 11 2026 - 0.1.15
 - Fixed pi config sync script
 
