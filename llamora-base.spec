@@ -195,6 +195,11 @@ mkdir -p %{buildroot}%{_datadir}/llamora
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/APPEND_SYSTEM.md \
     %{buildroot}%{_datadir}/llamora/APPEND_SYSTEM.md
 
+# Ship pi agent skills to /root/.pi/agent/skills/
+# These will be copied to /etc/skel/ and existing users by llamora-postinstall.sh
+mkdir -p %{buildroot}/root/.pi/agent/skills
+cp -r %{_builddir}/%{name}-%{version}/skills/* %{buildroot}/root/.pi/agent/skills/
+
 # Ship the hardware-detection override under both names:
 # - models-override.conf is the LIVE file, marked %config(noreplace) in %files
 #   so an upgrade never clobbers a user's hand-tuned version (an unmodified
@@ -238,6 +243,7 @@ fi
 %config(noreplace) %{_sysconfdir}/llamora/models-override.conf
 %{_sysconfdir}/llamora/models-override.default.conf
 /usr/share/llamora/APPEND_SYSTEM.md
+/root/.pi/agent/skills/
 
 %changelog
 * Fri Dec 11 2026 - 0.2.0
