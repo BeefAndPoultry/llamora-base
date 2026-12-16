@@ -69,6 +69,8 @@ ocrmypdf --force-ocr scanned.pdf searchable.pdf
 tesseract pages/page-01.png stdout -l eng
 ```
 
+For OCR of standalone image files (screenshots, photos — no PDF involved), use the `image-ocr` skill instead.
+
 ## Rasterizing Pages to Images (`pdftoppm`)
 
 Prefer `pdftoppm` over ImageMagick for rendering PDF pages cleanly and quickly.

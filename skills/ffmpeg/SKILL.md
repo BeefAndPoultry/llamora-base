@@ -1,6 +1,6 @@
 ---
 name: ffmpeg
-description: Inspect, convert, trim, concatenate, resize, extract audio, burn subtitles, and compress video or audio files using ffmpeg and ffprobe.
+description: Inspect, convert, trim, concatenate, resize, extract audio, burn subtitles, compress video/audio, and create image slideshows with fades and crossfades using ffmpeg and ffprobe.
 ---
 
 # FFmpeg & FFprobe Media Processing
@@ -43,6 +43,80 @@ ffmpeg -i input.mp4 -vn -c:a copy audio.m4a
 printf "file '%s'\n" part1.mp4 part2.mp4 > concat.txt
 ffmpeg -f concat -safe 0 -i concat.txt -c copy joined.mp4
 ```
+
+## Image Slideshow with Fades and Crossfades
+
+Create a slideshow from images with per-frame fade in/out and crossfade transitions between frames.
+
+### Approach: Per-frame clips + concat demuxer
+
+1. Scale all images to a common resolution (e.g. 640x480) using `scale=` with `flags=lanczos`.
+2. For each image, create a 5-second clip with `-loop 1 -i image -t 5 -r 25` and apply fade in/out via `-vf "fade=t=in:st=0:d=1,fade=t=out:st=4:d=1"`.
+3. Build a concat file listing all clip paths.
+4. Concatenate with `ffmpeg -f concat -safe 0 -i concat.txt -c copy output.mp4`.
+
+```bash
+# Create slideshow from PNG images in a directory
+IMGDIR="/path/to/images"
+OUTPUT="slideshow.mp4"
+CLIPS_DIR="/tmp/slideshow_clips"
+
+# Clean and create clips directory
+rm -rf "$CLIPS_DIR" && mkdir -p "$CLIPS_DIR"
+
+# Create individual clips with fades (5s each, 1s fade in/out)
+for i in "$(ls $IMGDIR/*.png | grep -v thumb | grep -v tesseract | sort)"; do
+    idx=$(basename "$i" .png | sed 's/.*-//')
+    ffmpeg -y -loop 1 -i "$i" \
+        -vf "scale=640:480:flags=lanczos,fade=t=in:st=0:d=1,fade=t=out:st=4:d=1" \
+        -c:v libx264 -crf 23 -preset medium -pix_fmt yuv420p \
+        -t 5 -r 25 -an "$CLIPS_DIR/clip_$idx.mp4"
+done
+
+# Build concat file
+CONCAT_FILE="/tmp/slideshow_concat.txt"
+> "$CONCAT_FILE"
+for f in "$CLIPS_DIR"/*.mp4; do
+    echo "file '$f'" >> "$CONCAT_FILE"
+done
+
+# Concatenate
+ffmpeg -y -f concat -safe 0 -i "$CONCAT_FILE" -c copy "$OUTPUT"
+```
+
+### Chained xfade Crossfades
+
+For true overlapping crossfades (not hard cuts), chain `xfade` filters in a single filtergraph. Each `xfade` takes two video streams and overlaps them by `duration` seconds. The offset is the start time of the crossfade in the first stream.
+
+```bash
+# Two-image crossfade: 5s each, 1s overlap
+ffmpeg -i img1.png -i img2.png \
+  -filter_complex "[0:v]scale=640:480:flags=lanczos,fade=t=in:st=0:d=1,fade=t=out:st=4:d=1[v0];[1:v]scale=640:480:flags=lanczos,fade=t=in:st=0:d=1,fade=t=out:st=4:d=1[v1];[v0][v1]xfade=transition=fade:duration=1:offset=4[out]" \
+  -map "[out]" -c:v libx264 -crf 23 -pix_fmt yuv420p output.mp4
+
+# Multi-image chain: each xfade offset = previous cumulative duration - overlap
+# For 5s frames and 1s crossfade: offsets are 4, 9, 14, 19, ...
+```
+
+#### Multi-image xfade script
+
+Run the bundled script with optional arguments:
+
+```bash
+bash scripts/xfade_slideshow.sh [OPTIONS]
+```
+
+Options: `-i DIR` (input dir, default `.`), `-d DURATION` (default 5), `-f FADE` (default 1), `-W WIDTH` (default 1920), `-H HEIGHT` (default 1080), `-r FPS` (default 30), `-o OUTPUT` (default `slideshow.mp4`), `-h` for help.
+
+The script filters out `*thumb*` and `*tesseract*` files, scales all images to the target resolution, and chains `xfade` crossfades. For N images with DURATION seconds each and FADE seconds overlap, the total duration is `DURATION + (N-1) * (DURATION - FADE)`.
+
+### Common Pitfalls
+
+- **Resolution mismatch in xfade chains:** All inputs to `xfade` must have identical width, height, and pixel format. Scale images first.
+- **Duplicate labels in filtergraph:** Use unique labels (e.g. `[v0]`, `[v1]`) for each filter output; do not reuse the same label.
+- **Unconnected filter outputs:** Every filter output must be consumed by a subsequent filter or mapped to `-map`.
+- **Single-image video duration:** Use `-loop 1 -i image -t 5 -r 25` to create a 5-second video from one image.
+- **Concat timestamps:** The concat demuxer can produce non-monotonic DTS warnings if input clips have inconsistent timebases. Ensure all clips share the same codec, resolution, frame rate, and timebase.
 
 ## Common Software Re-encoding Recipes
 

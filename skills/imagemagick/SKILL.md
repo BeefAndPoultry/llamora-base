@@ -1,6 +1,6 @@
 ---
 name: imagemagick
-description: Inspect, convert, resize, crop, compress, strip metadata, composite, annotate, and batch-process images using ImageMagick 7 (magick) on Fedora.
+description: Inspect, convert, resize, crop, compress, strip metadata, composite, build collages, annotate, and batch-process images using ImageMagick 7 (magick) on Fedora.
 ---
 
 # ImageMagick 7 Image Processing
@@ -81,6 +81,32 @@ magick input.png -bordercolor "#1e1e2e" -border 16 bordered.png
 # Add text label with background box
 magick input.png -gravity south -fill white -undercolor "#00000080" \
   -pointsize 32 -annotate +0+20 "Sample Caption" labeled.png
+```
+
+## Collages
+
+Use the bundled script to tile any number of images into a grid collage (defaults to a near-square grid, 6px gaps, dark background):
+
+```bash
+# Explicit 3x2 grid
+bash scripts/make-collage.sh -t 3x2 -o collage.png img1.png img2.png img3.png img4.png img5.png img6.png
+
+# Auto grid (near-square), custom gaps and background
+bash scripts/make-collage.sh -g "+10+10" -b "#000000" -o out.png *.jpg
+
+# Tilted tiles: fixed angle (negative = counterclockwise) or random per tile.
+# A MIN:MAX range may straddle zero to mix both signs:
+bash scripts/make-collage.sh -t 3x2 -r -30 -o tilted.png img1.png img2.png
+bash scripts/make-collage.sh -t 3x2 -r "-45:-15" -o scattered.png img1.png img2.png
+bash scripts/make-collage.sh -t 3x2 -r "-45:45" -o mixed.png img1.png img2.png
+```
+
+The script refuses to run when there are more images than grid slots; empty slots are filled with the background color. Run with `-h` for all options.
+
+For haphazard, non-grid layouts, use `scripts/make-scatter.sh`, which composites each tile with low-level `magick` calls (random position, angle, and scale per image; later images stack on top):
+
+```bash
+bash scripts/make-scatter.sh -s 1920x1080 -r "-35:35" -z 80:120 -o scatter.png *.png
 ```
 
 ## Batch Processing (`magick mogrify`)

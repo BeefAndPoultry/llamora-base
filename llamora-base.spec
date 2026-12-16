@@ -119,9 +119,15 @@ Requires:       poppler-utils
 Requires:       qpdf
 Requires:       poppler-data
 Requires:       ocrmypdf
+Requires:       pdftoppm
 Requires:       tesseract
 Requires:       tesseract-osd
 Requires:       tesseract-langpack-eng
+Requires:       python3-piper-tts
+Requires:       whisper-cpp
+Requires:       espeak-ng
+Requires:       speech-dispatcher
+Requires:       alsa-utils
 
 Requires:       gwenview
 Requires:       hplip
