@@ -213,6 +213,7 @@ Comment=Build llama.cpp with the CUDA backend and install to /usr/local
 Icon=utilities-terminal
 Exec=sudo /usr/libexec/llamora/build-llama-cpp-cuda.sh
 Terminal=true
+TerminalOptions=\s--noclose
 Categories=Development;Utility;'
 
 # Unload the LLM model to free VRAM (useful before gaming or GPU-intensive tasks)
