@@ -31,6 +31,8 @@ Requires:       ksystemstats
 Requires:       btrfs-assistant
 Requires:       btrfsmaintenance
 Requires:       pi-coding-agent
+Requires:       gh
+Requires:       python-huggingface-hub
 Requires:       flatpak
 Requires:       plasma-discover-flatpak
 
