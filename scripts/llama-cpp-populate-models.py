@@ -515,6 +515,8 @@ add_model_tier({
     "load-on-startup": True,
     "cpu-moe": True,
     "spec-type": "none",
+    "ot": "per_lay_token_embed=CPU",
+    "lazy-mode": "on",
     # Context/ubatch mirror Tiel's IQ4_XS base tier, which shares this 35B-A3B MoE layout
     "ctx-size": 73728,
     "cache-type-k": "q8_0",
@@ -533,7 +535,7 @@ add_model_tier({
         # 30 GB RAM / 9 GB VRAM
         {"min_vram_gb": 9, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
-        #{"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 768, "moe-cache-mib": 2100, "moe-cache-cpu-share": 0.8},
+        {"min_vram_gb": 7.5, "min_space": 120, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 768, "moe-cache-mib": 2000, "moe-cache-cpu-share": 0.8},
     ],
 })
 
