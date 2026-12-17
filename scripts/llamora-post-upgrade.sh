@@ -75,7 +75,7 @@ else
         # Find the newest NVIDIA CUDA repo that actually provides cuda-toolkit
         CUDA_REPO_ID=""
         for VER in "$FEDORA_VER" "$((FEDORA_VER - 1))" "$((FEDORA_VER - 2))"; do
-            REPO_URL="https://nvidia.com{VER}/x86_64/cuda-fedora${VER}.repo"
+            REPO_URL="https://developer.download.nvidia.com/compute/cuda/repos/fedora${VER}/x86_64/cuda-fedora${VER}.repo"
             if dnf -y config-manager addrepo --overwrite --from-repofile="$REPO_URL" &>/dev/null; then
                 dnf -y config-manager setopt "cuda-fedora${VER}-x86_64.exclude=nvidia-driver*,kmod-nvidia*,*dkms*"
                 if dnf repoquery --available --repoid="cuda-fedora${VER}-x86_64" "cuda-toolkit" | grep -q .; then
@@ -97,15 +97,15 @@ else
         fi
 
         # Add NVIDIA's official CUDA repo for the current Fedora release, excluding conflicting drivers
-        log "Configuring NVIDIA CUDA repository for Fedora ${FEDORA_VER}..."
-        CUDA_REPO_URL="https://nvidia.com{FEDORA_VER}/x86_64/cuda-fedora${FEDORA_VER}.repo"
-        if dnf -y config-manager addrepo --overwrite --from-repofile="$CUDA_REPO_URL"; then
-            dnf -y config-manager setopt "cuda-fedora${FEDORA_VER}-x86_64.exclude=nvidia-driver*,kmod-nvidia*,*dkms*"
-            log "Installing cuda-toolkit (provides nvcc)..."
-            dnf -y install cuda-toolkit
-        else
-            log "WARNING: Failed to add CUDA repository for Fedora ${FEDORA_VER}; skipping cuda-toolkit."
-        fi
+        #log "Configuring NVIDIA CUDA repository for Fedora ${FEDORA_VER}..."
+        #CUDA_REPO_URL="https://nvidia.com{FEDORA_VER}/x86_64/cuda-fedora${FEDORA_VER}.repo"
+        #if dnf -y config-manager addrepo --overwrite --from-repofile="$CUDA_REPO_URL"; then
+        #    dnf -y config-manager setopt "cuda-fedora${FEDORA_VER}-x86_64.exclude=nvidia-driver*,kmod-nvidia*,*dkms*"
+        #    log "Installing cuda-toolkit (provides nvcc)..."
+        #    dnf -y install cuda-toolkit
+        #else
+        #    log "WARNING: Failed to add CUDA repository for Fedora ${FEDORA_VER}; skipping cuda-toolkit."
+        #fi
 
         # Build the kernel module immediately for the running kernel
         log "Building kernel module for $(uname -r)..."
