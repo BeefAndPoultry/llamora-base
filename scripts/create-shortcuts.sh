@@ -185,22 +185,13 @@ Exec=journalctl -n 1000 -f -u llama-server.service
 Terminal=true
 Categories=System;Utility;'
 
-# Nvidia driver installation shortcuts (for GTX 16XX/RTX and older GTX 9XX/10XX GPUs)
-write_desktop "${DEST}/install-nvidia-drivers-modern.desktop" "${EXEC_MODE}" '[Desktop Entry]
+# Automatic Nvidia driver installation (detects GPU and installs appropriate driver branch)
+write_desktop "${DEST}/install-nvidia-drivers.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
-Name=Install RTX/16XX Drivers
-Comment=Install Nvidia drivers for GTX 16XX and RTX series GPUs
+Name=Install Nvidia Drivers
+Comment=Auto-detect Nvidia GPU and install the appropriate driver branch
 Icon=nvidia-settings
-Exec=sudo /usr/libexec/llamora/install-rtx-drivers.sh
-Terminal=true
-Categories=System;Settings;HardwareSettings;'
-
-write_desktop "${DEST}/install-nvidia-drivers-legacy.desktop" "${EXEC_MODE}" '[Desktop Entry]
-Type=Application
-Name=Install GTX 9XX/10XX Drivers
-Comment=Install Nvidia 580xx drivers for older GTX 9XX and 10XX series GPUs
-Icon=nvidia-settings
-Exec=sudo /usr/libexec/llamora/install-gtx-drivers.sh
+Exec=sudo /usr/libexec/llamora/llamora-install-nvidia-drivers.sh
 Terminal=true
 Categories=System;Settings;HardwareSettings;'
 
