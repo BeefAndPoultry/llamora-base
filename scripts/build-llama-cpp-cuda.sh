@@ -153,6 +153,7 @@ else
 fi
 
 export PATH="/usr/local/cuda/bin:${PATH}"
+export NVCC_PREPEND_FLAGS='-allow-unsupported-compiler'
 nvcc --version | tail -2
 
 # ---- 4. configure and build llama.cpp -----------------------------------------

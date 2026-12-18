@@ -183,25 +183,30 @@ Comment=Follow the systemd logs for the llama.cpp inference server
 Icon=utilities-terminal
 Exec=journalctl -n 1000 -f -u llama-server.service
 Terminal=true
+TerminalOptions=\s--noclose
 Categories=System;Utility;'
 
-# Nvidia driver installation shortcuts (for GTX 16XX/RTX and older GTX 9XX/10XX GPUs)
-write_desktop "${DEST}/install-nvidia-drivers-modern.desktop" "${EXEC_MODE}" '[Desktop Entry]
+# Show the RPM changelog for the llamora-base package (what changed in each
+# release). Paged through less; Ctrl-C or q closes the terminal.
+write_desktop "${DEST}/llamora-base-changelog.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
-Name=Install RTX/16XX Drivers
-Comment=Install Nvidia drivers for GTX 16XX and RTX series GPUs
-Icon=nvidia-settings
-Exec=sudo /usr/libexec/llamora/install-rtx-drivers.sh
+Name=Llamora Changelog
+Comment=Show the RPM changelog for the llamora-base package
+Icon=text-x-generic
+Exec=sh -c '"'"'rpm -q --changelog llamora-base | less'"'"'
 Terminal=true
-Categories=System;Settings;HardwareSettings;'
+TerminalOptions=\s--noclose
+Categories=System;Utility;'
 
-write_desktop "${DEST}/install-nvidia-drivers-legacy.desktop" "${EXEC_MODE}" '[Desktop Entry]
+# Automatic Nvidia driver installation (detects GPU and installs appropriate driver branch)
+write_desktop "${DEST}/install-nvidia-drivers.desktop" "${EXEC_MODE}" '[Desktop Entry]
 Type=Application
-Name=Install GTX 9XX/10XX Drivers
-Comment=Install Nvidia 580xx drivers for older GTX 9XX and 10XX series GPUs
+Name=Install Nvidia Drivers
+Comment=Auto-detect Nvidia GPU and install the appropriate driver branch
 Icon=nvidia-settings
-Exec=sudo /usr/libexec/llamora/install-gtx-drivers.sh
+Exec=sudo /usr/libexec/llamora/install-nvidia-drivers.sh
 Terminal=true
+TerminalOptions=\s--noclose
 Categories=System;Settings;HardwareSettings;'
 
 # Build llama.cpp with the CUDA backend (installs the toolkit, builds and installs
@@ -213,6 +218,7 @@ Comment=Build llama.cpp with the CUDA backend and install to /usr/local
 Icon=utilities-terminal
 Exec=sudo /usr/libexec/llamora/build-llama-cpp-cuda.sh
 Terminal=true
+TerminalOptions=\s--noclose
 Categories=Development;Utility;'
 
 # Unload the LLM model to free VRAM (useful before gaming or GPU-intensive tasks)
@@ -223,6 +229,7 @@ Comment=Unload the LLM model from memory to free up VRAM for games or other GPU 
 Icon=process-stop
 Exec=python3 /usr/libexec/llamora/unload-llm.py
 Terminal=true
+TerminalOptions=\s--noclose
 Categories=System;Utility;'
 
 echo "create-shortcuts: wrote shortcuts to ${DEST}"
