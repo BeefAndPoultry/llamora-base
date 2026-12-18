@@ -20,10 +20,6 @@ if [[ -z "$GPU_INFO" ]]; then
     log "No NVIDIA GPU detected. Skipping driver installation."
     # Continue with other post-upgrade tasks
 else
-    #log "Adding CUDA repositories..."
-    #dnf -y config-manager addrepo --from-repofile=https://developer.download.nvidia.com/compute/cuda/repos/fedora45/x86_64/cuda-fedora45.repo || true
-    #dnf -y config-manager addrepo --from-repofile=https://developer.download.nvidia.com/compute/cuda/repos/fedora44/x86_64/cuda-fedora44.repo || true
-
     FEDORA_VER=$(rpm -E %fedora)
     TARGET_AKMOD=""
     TARGET_CUDA=""
@@ -91,21 +87,10 @@ else
 
         if [[ -n "$CUDA_REPO_ID" ]]; then
             log "Installing cuda-toolkit from ${CUDA_REPO_ID}..."
-            dnf -y install cuda-toolkit
+            dnf -y install --skip-unavailable --allowerasing --skip-broken cuda-toolkit
         else
             log "WARNING: No NVIDIA repo with cuda-toolkit found; skipping nvcc installation."
         fi
-
-        # Add NVIDIA's official CUDA repo for the current Fedora release, excluding conflicting drivers
-        #log "Configuring NVIDIA CUDA repository for Fedora ${FEDORA_VER}..."
-        #CUDA_REPO_URL="https://nvidia.com{FEDORA_VER}/x86_64/cuda-fedora${FEDORA_VER}.repo"
-        #if dnf -y config-manager addrepo --overwrite --from-repofile="$CUDA_REPO_URL"; then
-        #    dnf -y config-manager setopt "cuda-fedora${FEDORA_VER}-x86_64.exclude=nvidia-driver*,kmod-nvidia*,*dkms*"
-        #    log "Installing cuda-toolkit (provides nvcc)..."
-        #    dnf -y install cuda-toolkit
-        #else
-        #    log "WARNING: Failed to add CUDA repository for Fedora ${FEDORA_VER}; skipping cuda-toolkit."
-        #fi
 
         # Build the kernel module immediately for the running kernel
         log "Building kernel module for $(uname -r)..."
