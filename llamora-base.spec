@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.0
+Version:        0.2.1
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -267,6 +267,9 @@ fi
 /etc/skel/.pi/agent/skills/
 
 %changelog
+* Thu Dec 17 2026 - 0.2.1
+- Default skills and prompts
+
 * Fri Dec 11 2026 - 0.2.0
 - Default pi extensions: pi-tuck, pi-caffeinate, and pi-selfskills
 - Default APPEND_SYSTEM.md prompt
