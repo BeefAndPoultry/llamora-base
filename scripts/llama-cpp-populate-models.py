@@ -522,7 +522,7 @@ add_model_tier({
     "cache-type-v": "q8_0",
     "cache-ram": 2500,
     "min_ram_gb": 30,
-    "min_space": 120,
+    "min_space": 110,
     "tiers": [
         # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
         {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 2048, "cpu-moe": None, "cache-ram": 4000},
