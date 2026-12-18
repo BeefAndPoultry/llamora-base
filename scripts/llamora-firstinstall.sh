@@ -35,15 +35,6 @@ setup_snapper() {
     fi
 
     systemctl enable --now grub-btrfsd.service
-
-    # 4. Take initial baseline snapshots
-    if [ -f /etc/snapper/configs/root ]; then
-        snapper --no-dbus -c root create -d "Initial Llamora snapshot"
-    fi
-
-    if [ -f /etc/snapper/configs/home ]; then
-        snapper --no-dbus -c home create -d "Initial Llamora home snapshot"
-    fi
 }
 
 create_user_desktop_shortcuts() {
