@@ -45,12 +45,13 @@ API_KEY_PATH = "/etc/llama-cpp/apikey"
 SERVICES_CONFIG_PATH = "/etc/sysconfig/llama-server"
 MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
 
-# Template shipped alongside the package; installed to /usr/share/llamora/.
-APPEND_SYSTEM_PATH = "/usr/share/llamora/APPEND_SYSTEM.md"
-# System-wide skills directory (installed by the RPM); PI discovers skills from
-# configured locations including this one. We ensure the user's skills dir
-# exists so local skills take precedence where present.
-SKILLS_DIR_PATH = "/usr/share/llamora/skills"
+# Templates shipped alongside the package; the RPM installs them to
+# /etc/skel/.pi/agent/ (the skeleton home). pi-config-sync.py reads them from
+# there and copies them into every user's ~/.pi/agent/ directory. They live in
+# /etc/skel/ (not /root/) so new users get them from day one and a system
+# admin's own customizations under /root are never propagated to regular users.
+APPEND_SYSTEM_PATH = "/etc/skel/.pi/agent/APPEND_SYSTEM.md"
+SKILLS_DIR_PATH = "/etc/skel/.pi/agent/skills"
 
 
 def parse_args(argv):
@@ -310,6 +311,41 @@ def _read_append_system_template():
         return handle.read()
 
 
+def _sync_tree(src, dst):
+    """Recursively copy ``src`` into ``dst``, skipping entries that already exist.
+
+    Existing files are never overwritten, so a user's customizations survive
+    subsequent syncs; only genuinely missing files are created. Returns True when
+    at least one file was created, False when everything already existed.
+    """
+    created = False
+    try:
+        names = sorted(os.listdir(src))
+    except OSError:
+        return False
+    for name in names:
+        s = os.path.join(src, name)
+        d = os.path.join(dst, name)
+        try:
+            if os.path.isdir(s) and not os.path.islink(s):
+                os.makedirs(d, exist_ok=True)
+                if _sync_tree(s, d):
+                    created = True
+            elif not os.path.lexists(d):
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                try:
+                    os.link(s, d)
+                except OSError:
+                    # Cross-device or otherwise non-linkable; fall back to copy.
+                    import shutil
+                    shutil.copy2(s, d)
+                created = True
+        except OSError:
+            # Best-effort: one unreadable/failed entry must not abort the rest.
+            continue
+    return created
+
+
 def _write_append_system(agent_dir):
     """Create or update APPEND_SYSTEM.md in ``agent_dir``.
 
@@ -351,18 +387,19 @@ def _write_agents(agent_dir):
     return True
 
 
-def _ensure_user_skills_dir(agent_dir):
-    """Ensure the user's ~/.pi/agent/skills/ directory exists.
+def _sync_user_skills(agent_dir):
+    """Copy the packaged skills from SKILLS_DIR_PATH into the user's skills dir.
 
-    Returns True when the directory was created, False when it already existed.
-    Never fails — any error is swallowed so sync_home stays resilient.
+    Files that already exist in the user's tree are left untouched so local
+    customizations survive; only missing files are added (a package upgrade that
+    ships a brand-new skill propagates to existing users). Returns True when at
+    least one file was created. Never fails — any error is swallowed so
+    sync_home stays resilient.
     """
-    path = os.path.join(agent_dir, "skills")
-    if os.path.exists(path):
-        return False
+    dst = os.path.join(agent_dir, "skills")
     try:
-        os.makedirs(path, exist_ok=True)
-        return True
+        os.makedirs(dst, exist_ok=True)
+        return _sync_tree(SKILLS_DIR_PATH, dst)
     except OSError:
         return False
 
@@ -400,12 +437,15 @@ def sync_home(home):
     except Exception as exc:
         print(f"pi-config-sync: warning: _write_agents({agent_dir!r}) failed: {exc}")
 
-    # Ensure the user's skills directory exists so local skills take precedence
-    # over any system-wide skills installed by the RPM.
+    # Copy the packaged skills (from /etc/skel/.pi/agent/skills) into the
+    # user's skills dir. Missing files are added (so upgrades propagate new
+    # skills), existing files are never overwritten (so user customizations
+    # survive).
     try:
-        _ensure_user_skills_dir(agent_dir)
+        if _sync_user_skills(agent_dir):
+            wrote += 1
     except Exception as exc:
-        print(f"pi-config-sync: warning: _ensure_user_skills_dir({agent_dir!r}) failed: {exc}")
+        print(f"pi-config-sync: warning: _sync_user_skills({agent_dir!r}) failed: {exc}")
 
     # Any file we (or a previous run) created as root under this home is owned by
     # root; hand the tree back to its user so it stays usable without sudo.

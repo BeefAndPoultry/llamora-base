@@ -197,7 +197,9 @@ main() {
     # Common task: ensure llama-server is enabled (or restarted if already enabled)
     enable_llama_server
 
-    # Common task: sync pi configs (must run after dispatch so models.ini is up-to-date)
+    # Common task: sync pi configs (must run after dispatch so models.ini is
+    # up-to-date). pi-config-sync.py also copies the packaged APPEND_SYSTEM.md
+    # and skills from /etc/skel/.pi/agent/ into every user's ~/.pi/agent/.
     sync_pi_configs
 
     # Common task: install and configure the KDE-AI-Chat widget

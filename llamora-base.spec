@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.0
+Version:        0.2.1
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -113,7 +113,25 @@ Requires:       dragon
 Requires:       elisa-player
 Requires:       vlc
 Requires:       kaffeine
+Requires:       ImageMagick
+Requires:       ffmpeg
 Requires:       ffmpegthumbs
+
+# PDFs
+Requires:       poppler-utils
+Requires:       qpdf
+Requires:       poppler-data
+Requires:       ocrmypdf
+Requires:       pdftoppm
+Requires:       tesseract
+Requires:       tesseract-osd
+Requires:       tesseract-langpack-eng
+Requires:       python3-piper-tts
+Requires:       whisper-cpp
+Requires:       espeak-ng
+Requires:       speech-dispatcher
+Requires:       alsa-utils
+
 Requires:       gwenview
 Requires:       hplip
 Requires:       kde-gtk-config
@@ -193,10 +211,18 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/scripts/llamora-add-pi-widget
 # source dir's restrictive mode; no chmod needed.
 mkdir -p %{buildroot}%{_datadir}/kwin-scripts
 cp -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge %{buildroot}%{_datadir}/kwin-scripts/kwin-bridge
-# Ship the APPEND_SYSTEM.md template (read by pi-config-sync.py at runtime).
-mkdir -p %{buildroot}%{_datadir}/llamora
+# Ship pi agent files to /etc/skel/.pi/agent/:
+# - APPEND_SYSTEM.md is the packaged template pi-config-sync.py reads at runtime
+#   and copies into every user's ~/.pi/agent/APPEND_SYSTEM.md.
+# - skills/ are the packaged skills pi-config-sync.py copies into every user's
+#   ~/.pi/agent/skills/.
+# They live in /etc/skel/ (not /root/) so new users get them in their home from
+# day one and so a system admin's own customizations under /root are never
+# propagated to regular users.
+mkdir -p %{buildroot}/etc/skel/.pi/agent/skills
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/APPEND_SYSTEM.md \
-    %{buildroot}%{_datadir}/llamora/APPEND_SYSTEM.md
+    %{buildroot}/etc/skel/.pi/agent/APPEND_SYSTEM.md
+cp -r %{_builddir}/%{name}-%{version}/skills/* %{buildroot}/etc/skel/.pi/agent/skills/
 
 # Ship the hardware-detection override under both names:
 # - models-override.conf is the LIVE file, marked %config(noreplace) in %files
@@ -240,9 +266,13 @@ fi
 %{_datadir}/kwin-scripts/kwin-bridge/contents/code/main.js
 %config(noreplace) %{_sysconfdir}/llamora/models-override.conf
 %{_sysconfdir}/llamora/models-override.default.conf
-/usr/share/llamora/APPEND_SYSTEM.md
+/etc/skel/.pi/agent/APPEND_SYSTEM.md
+/etc/skel/.pi/agent/skills/
 
 %changelog
+* Thu Dec 17 2026 - 0.2.1
+- Default skills and prompts
+
 * Fri Dec 11 2026 - 0.2.0
 - Default pi extensions: pi-tuck, pi-caffeinate, and pi-selfskills
 - Default APPEND_SYSTEM.md prompt
