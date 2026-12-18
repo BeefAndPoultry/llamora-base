@@ -522,7 +522,7 @@ add_model_tier({
     "cache-type-v": "q8_0",
     "cache-ram": 2500,
     "min_ram_gb": 30,
-    "min_space": 110,
+    "min_space": 100,
     "tiers": [
         # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
         {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 2048, "cpu-moe": None, "cache-ram": 4000},
@@ -561,7 +561,7 @@ add_model_tier({
     "cache-type-v": "q8_0",
     "cache-ram": 2500,
     "min_ram_gb": 14,
-    "min_space": 90, # don't let downloads fill up the user's drive
+    "min_space": 80, # don't let downloads fill up the user's drive
     "tiers": [
         {"min_ram_gb": 22, "min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5, "cache-ram": 4000,},
         {"min_ram_gb": 22, "min_vram_gb": 5.5, "ubatch-size": 2048, "moe-cache-mib": 1000, "moe-cache-cpu-share": 0.8, "cache-ram": 4000,},
@@ -593,7 +593,7 @@ add_model_tier({
     "cache-type-k": "q8_0",
     "cache-type-v": "q8_0",
     "tiers": [
-        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 80, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": None, "cache-type-v": None, "cache-ram": 1600},
+        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 70, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": None, "cache-type-v": None, "cache-ram": 1600},
         {"min_ram_gb": 15, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 3000}, # GTX 970
         {"min_ram_gb": 11, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 1600}, # GTX 970
         {"min_ram_gb": 7,  "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 800}, # GTX 970
