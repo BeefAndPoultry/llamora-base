@@ -134,17 +134,22 @@ if command -v nvcc >/dev/null 2>&1 || [[ -x /usr/local/cuda/bin/nvcc ]]; then
     log "nvcc already present, skipping toolkit install"
 else
     # Prefer the toolkit version matching the driver's CUDA UMD version so the
-    # runtime libraries are not newer than the driver supports. Package names
-    # encode it as e.g. 13.5 -> cuda-nvcc-13-5. Fall back to the repo default
-    # (latest) if that exact version is not published.
-    NVCC_PKG="cuda-nvcc"
-    if [[ -n "$DRIVER_CUDA" && "$CUDA_PKG_NAMES" == *"-cuda-nvcc-${DRIVER_CUDA/./-}"* ]]; then
-        NVCC_PKG="cuda-nvcc-${DRIVER_CUDA/./-}"
-        log "pinning toolkit to driver version: $NVCC_PKG"
+    # runtime libraries are not newer than the driver supports. The NVIDIA
+    # Fedora repos publish version-suffixed package names only (e.g.
+    # cuda-nvcc-13-5-0 for CUDA 13.5) — there is no plain cuda-nvcc meta
+    # package — so resolve the exact name from the probed package list.
+    NVCC_PKG=""
+    if [[ -n "$DRIVER_CUDA" ]]; then
+        NVCC_PKG="$(grep -E "^cuda-nvcc-${DRIVER_CUDA/./-}(-[0-9]+)?$" <<<"$CUDA_PKG_NAMES" | head -1)" || true
     fi
+    if [[ -z "$NVCC_PKG" ]]; then
+        # Fall back to the newest toolkit version published in the repo.
+        NVCC_PKG="$(grep -E '^cuda-nvcc-[0-9]+-[0-9]+(-[0-9]+)?$' <<<"$CUDA_PKG_NAMES" | sort -V | tail -1)" || true
+    fi
+    [[ -n "$NVCC_PKG" ]] || NVCC_PKG="cuda-nvcc"
     suffix="${NVCC_PKG#cuda-nvcc}"          # e.g. "-13-5" or ""
-    log "installing $NVCC_PKG cuda-cudart-devel${suffix} libcublas-devel${suffix} cuda-nvml-devel${suffix}"
-    as_root dnf install -y --disablerepo='*' \
+    log "installing toolkit packages: $NVCC_PKG cuda-cudart-devel${suffix} libcublas-devel${suffix} cuda-nvml-devel${suffix}"
+    as_root dnf install -y --skip-unavailable --disablerepo='*' \
         --enablerepo="cuda-fedora${CUDA_FEDORA_VER}-x86_64" \
         "$NVCC_PKG" \
         "cuda-cudart-devel${suffix}" \
@@ -154,6 +159,8 @@ fi
 
 export PATH="/usr/local/cuda/bin:${PATH}"
 export NVCC_PREPEND_FLAGS='-allow-unsupported-compiler'
+command -v nvcc >/dev/null 2>&1 ||
+    die "nvcc still not available after toolkit install (check the dnf install step above)"
 nvcc --version | tail -2
 
 # ---- 4. configure and build llama.cpp -----------------------------------------
