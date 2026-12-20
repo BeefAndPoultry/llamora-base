@@ -14,8 +14,11 @@ CacheDirectory=llama-server
 Environment="XDG_CACHE_HOME=/var/cache/llama-server"
 ConfigurationDirectory=llama-cpp
 EnvironmentFile=-/etc/sysconfig/llama-server
-# Reduce CPU priority so the server does not starve the desktop of resources.
-Nice=19
+# Reduce priority so the server does not starve the desktop of resources.
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=5
+IOWeight=70
 
 # (Re)generate models.ini from the host's RAM/VRAM specs. Runs as root (+) so it
 # can also clear the btrfs copy-on-write/compression flags on the model cache dir.
