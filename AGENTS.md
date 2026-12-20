@@ -9,7 +9,7 @@ trust the **code** and update this file.
 ## What this project is
 
 `llamora-base` is the **RPM metapackage + runtime stack** for
-[Llamora](https://github.com/BeefAndPoultry/llamora) (a KIWI NG-built Fedora
+[Llamora](https://github.com/BeefAndPoultry/llamora) (a KIWI NG-built, Fedora-based
 live ISO). The Llamora ISO ships a *dummy* `llamora-base` RPM (version 0.0.1,
 no files, no scripts — built from `dummy.spec` in the llamora repo) purely so
 the first `dnf upgrade` replaces it with the **real** RPM from the Copr repo
@@ -21,7 +21,7 @@ packaged by this RPM:
 - the `llama-server` systemd unit and its sysconfig,
 - the launcher, model-populate, pi-config-sync and API-key scripts,
 - the `ksystemstats` native sensor plugin for plasma-systemmonitor,
-- the KWin MCP bridge script (`kwin-bridge`, issue #49),
+- the KWin MCP bridge script (`kwin-bridge`, issue #4),
 - desktop/service-menu entries and the profile.d environment.
 
 The package is a **metapackage in the strict sense**: it pulls in a large list
@@ -56,7 +56,7 @@ gets the complete desktop, while the ISO itself stays small.
 │   └── llama-server           # -> /etc/sysconfig/llama-server (LLAMA_HOST/PORT/PRESET/ARGS)
 ├── plugins/
 │   ├── ksystemstats-llamacpp/ # C++/Qt6/KF6 ksystemstats plugin (+ its own AGENTS.md)
-│   └── kwin-bridge/           # KWin/Script package (issue #49, Phase 1 — KWin side only)
+│   └── kwin-bridge/           # KWin/Script package (issue #4, Phase 1 — KWin side only)
 └── .github/workflows/
     └── copr.yml               # CI: builds the full RPM via build-and-install.sh; submits to
                                 #    Copr only when the COPR_CONFIG secret is set
@@ -307,15 +307,15 @@ for users to copy into their own systemmonitor layout.
 
 ### KWin bridge — `plugins/kwin-bridge/`
 
-The installable KWin/Script half of the KWin MCP Server (issue #49, Phase 1 —
+The installable KWin/Script half of the KWin MCP Server (issue #4, Phase 1 —
 KWin side only). Serialises window state via KWin's `workspace` API and polls
-the D-Bus service `org.fedora.Agentic.KWin` for queued window actions; every
+the D-Bus service `org.llamora.Agentic.KWin` for queued window actions; every
 D-Bus call is wrapped in `try/catch` so the bridge is inert until the Rust
 daemon half exists. Installed to `/usr/share/kwin-scripts/kwin-bridge/` but
 **opt-in only** — users enable it with
 `/usr/libexec/llamora/install-kwin-bridge.sh` (degrades gracefully when KDE
 tooling is missing). The Rust daemon, its RPM/systemd packaging, and the
-polling-vs-event-driven decision remain open per issue #49.
+polling-vs-event-driven decision remain open per issue #4.
 
 ## CI — `.github/workflows/copr.yml`
 

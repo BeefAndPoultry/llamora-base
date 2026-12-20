@@ -104,6 +104,7 @@ Requires:       dolphin-plugins
 Requires:       intel-mediasdk
 Requires:       intel-vpl-gpu-rt
 Requires:       plasma-discover-offline-updates
+Requires:       ark
 
 Requires:       libcanberra-backend-pulse
 Requires:       jack-audio-connection-kit
