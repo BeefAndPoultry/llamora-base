@@ -310,16 +310,21 @@ def write_models_ini(model, sleep_idle_seconds=None):
 [*]
 models-max = 1
 load-mode = mmap
+lazy-mode = on
 parallel = 1
 no-mmproj-offload = true
 dedup-cache-models = true
 stop-timeout = 60
 ctx-size = 65536
-cpu-moe = true
+cache-type-k = q8_0
+cache-type-v = q8_0
+moe-cache-fit = true
+moe-cache-cpu-share = 0.5
 cache-ram = 2000
 reasoning-budget = 5000
 reasoning-budget-message = ' [Reasoning budget exhausted. Proceeding to final response...]'
-predict = 25000""")
+predict = 25000
+""")
 
     # Add sleep-idle-seconds if specified
     if sleep_idle_seconds is not None:
@@ -513,29 +518,24 @@ add_model_tier({
     # Shard 1 of 2; llama.cpp reads the shard count from the GGUF header and pulls the sibling
     "hf-file": "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
     "load-on-startup": True,
-    "cpu-moe": True,
     "spec-type": "none",
-    "lazy-mode": "on",
     # Context/ubatch mirror Tiel's IQ4_XS base tier, which shares this 35B-A3B MoE layout
     "ctx-size": 73728,
-    "cache-type-k": "q8_0",
-    "cache-type-v": "q8_0",
     "cache-ram": 2500,
     "min_ram_gb": 30,
     "min_space": 100,
     "tiers": [
+        {"min_ram_gb": 60, "min_vram_gb": 30,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000,},
         # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
-        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 2048, "cpu-moe": None, "cache-ram": 4000},
+        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 4000,},
         # 31 GB RAM / 22 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
-        {"min_ram_gb": 31, "min_vram_gb": 22,   "ctx-size": 131072, "cache-type-k": None, "cache-type-v": None, "ubatch-size": 3072, "moe-cache-mib": 10000, "cache-ram": 3000},
+        {"min_ram_gb": 31, "min_vram_gb": 22,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 3000,},
         # 31 GB RAM / 15 GB VRAM - Q8 KV offload to CPU
-        {"min_ram_gb": 31, "min_vram_gb": 15,   "ctx-size": 81920,  "ubatch-size": 2048, "moe-cache-mib": 6000, "moe-cache-cpu-share": 0.2},
+        {"min_ram_gb": 31, "min_vram_gb": 15,   "ctx-size": 81920,  "moe-cache-cpu-share": 0},
         # 31 GB RAM / 11.5 GB VRAM - Q8 KV offload to CPU
-        {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872,  "ubatch-size": 2048, "moe-cache-mib": 4000, "moe-cache-cpu-share": 0.5},
-        # 30 GB RAM / 9 GB VRAM
-        {"min_vram_gb": 9,   "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5},
+        {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872,},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
-        {"min_vram_gb": 7.5, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "ubatch-size": 768,  "moe-cache-mib": 2000, "moe-cache-cpu-share": 0.8},
+        {"min_vram_gb": 7.5, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536,},
     ],
 })
 
@@ -555,18 +555,13 @@ add_model_tier({
     "hf-repo": "bartowski/MiniCPM5-15B-A2.5B-GGUF",
     "hf-file": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf",
     "load-on-startup": True,
-    "cpu-moe": True,
     "ctx-size": 65536,
-    "cache-type-k": "q8_0",
-    "cache-type-v": "q8_0",
     "cache-ram": 2500,
     "min_ram_gb": 14,
     "min_space": 80, # don't let downloads fill up the user's drive
     "tiers": [
-        {"min_ram_gb": 22, "min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 3000, "moe-cache-cpu-share": 0.5, "cache-ram": 4000,},
-        {"min_ram_gb": 22, "min_vram_gb": 5.5, "ubatch-size": 2048, "moe-cache-mib": 1000, "moe-cache-cpu-share": 0.8, "cache-ram": 4000,},
-        {"min_vram_gb": 7.5, "ubatch-size": 2048, "moe-cache-mib": 2000, "moe-cache-cpu-share": 0.7},
-        {"min_vram_gb": 5.5, "ubatch-size": 2048, "moe-cache-mib": 1000, "moe-cache-cpu-share": 0.8},
+        {"min_ram_gb": 22, "min_vram_gb": 5.5, "cache-ram": 4000,},
+        {"min_vram_gb": 5.5,},
     ],
 })
 
@@ -587,17 +582,16 @@ add_model_tier({
 add_model_tier({
     "name": "lfm3-1.7b",
     "hf-repo": "LiquidAI/LFM3-1.7B-GGUF",
+    "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf",
     "load-on-startup": True,
     # KV cache is q8_0 except the Q6_K tier; ctx 65536 except the deepest tier
     "ctx-size": 65536,
-    "cache-type-k": "q8_0",
-    "cache-type-v": "q8_0",
     "tiers": [
-        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 70, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": None, "cache-type-v": None, "cache-ram": 1600},
-        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 3000}, # GTX 970
-        {"min_ram_gb": 11, "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 1600}, # GTX 970
-        {"min_ram_gb": 7,  "min_vram_gb": 3.5,  "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "cache-ram": 800}, # GTX 970
-        {"min_ram_gb": 0,  "min_vram_gb": 0,    "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf", "ctx-size": 32768, "cache-ram": 600, "reasoning-budget": 1000},
+        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 70, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 1600},
+        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "cache-ram": 3000}, # GTX 970
+        {"min_ram_gb": 11, "min_vram_gb": 3.5,  "cache-ram": 1600}, # GTX 970
+        {"min_ram_gb": 7,  "min_vram_gb": 3.5,  "cache-ram": 800}, # GTX 970
+        {"min_ram_gb": 0,  "min_vram_gb": 0,    "ctx-size": 32768, "cache-ram": 600, "reasoning-budget": 1000},
     ],
 })
 
