@@ -197,6 +197,10 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi.desktop \
 # Profile.d environment script for the agentic layer (installed by llamora-base)
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
     %{buildroot}%{_sysconfdir}/profile.d/agentic.sh
+# Llamora logo icon; referenced by LOGO=llamora-logo-icon in /usr/lib/os-release
+# (written by llamora-postinstall.sh)
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/llamora-logo-icon.svg \
+    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/llamora-logo-icon.svg
 # pi-config-sync autostart entry; runs at KDE session login (installed by llamora-base)
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
     %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
@@ -260,6 +264,7 @@ fi
 %{_sysconfdir}/sysconfig/llama-server
 %{_datadir}/kio/servicemenus/pi.desktop
 %{_sysconfdir}/profile.d/agentic.sh
+%{_datadir}/icons/hicolor/scalable/apps/llamora-logo-icon.svg
 %{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
 %{_datadir}/plasma/shells/org.kde.plasma.desktop/contents/updates/llamora-add-pi-widget.js
 %{_datadir}/kwin-scripts/kwin-bridge/README.md

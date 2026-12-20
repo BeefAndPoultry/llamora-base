@@ -10,6 +10,7 @@
 #
 # This script also handles tasks that should run on **every** install/update:
 #   - Ensuring the API key exists (generates it if missing) [before dispatch]
+#   - Rebranding the release files so the OS identifies as Llamora [before dispatch]
 #   - Running pi-config-sync to reconcile user configs with the live stack [after dispatch]
 #     (must run after firstinstall/update so models.ini is up-to-date)
 set -euo pipefail
@@ -82,6 +83,51 @@ ensure_api_key() {
     fi
 }
 
+# Rebrand the Fedora release files so the OS identifies as Llamora. Llamora is
+# a Fedora remix and keeps the fedora-release-* packages (their files own the
+# branding), so we rewrite the files they install on every install/update.
+# Idempotent: skipped once /usr/lib/os-release already has ID=llamora. Note
+# /usr/lib/os-release is owned by fedora-release-common, so a future update of
+# that package restores the Fedora file until the next llamora-base update.
+apply_release_branding() {
+    local os_release=/usr/lib/os-release
+    if [[ ! -f $os_release ]] || grep -q '^ID=llamora$' "$os_release"; then
+        return 0
+    fi
+
+    cat > "$os_release" <<'EOF'
+NAME="Llamora Linux"
+VERSION="45 (KDE Plasma Desktop Edition)"
+RELEASE_TYPE=stable
+ID=llamora
+ID_LIKE=fedora
+VERSION_ID=45
+VERSION_CODENAME=""
+PRETTY_NAME="Llamora Linux 45 (KDE Plasma Desktop Edition)"
+ANSI_COLOR="0;38;2;60;110;180"
+LOGO=llamora-logo-icon
+CPE_NAME="cpe:/o:llamora:llamora:45"
+DEFAULT_HOSTNAME="llamora"
+HOME_URL="https://github.com/BeefAndPoultry/llamora"
+DOCUMENTATION_URL="https://github.com/BeefAndPoultry/llamora#readme"
+SUPPORT_URL="https://github.com/BeefAndPoultry/llamora/issues"
+BUG_REPORT_URL="https://github.com/BeefAndPoultry/llamora/issues"
+REDHAT_BUGZILLA_PRODUCT="Llamora"
+REDHAT_BUGZILLA_PRODUCT_VERSION=45
+REDHAT_SUPPORT_PRODUCT="Llamora"
+REDHAT_SUPPORT_PRODUCT_VERSION=45
+VARIANT="KDE Plasma Desktop Edition"
+VARIANT_ID=kde
+EOF
+
+    # /etc/fedora-release and /etc/system-release are symlinks to these; the
+    # former feeds GRUB_DISTRIBUTOR (kernel menu titles) via /etc/system-release.
+    echo "Llamora Linux release 45" > /usr/lib/fedora-release
+    echo "cpe:/o:llamora:llamora:45" > /usr/lib/system-release-cpe
+
+    log "Release files rebranded to Llamora Linux"
+}
+
 # Seed the live models-override.conf from the packaged default
 # (models-override.default.conf) only when the live file is missing. The RPM
 # ships the template under a .default name so it can always be overwritten on
@@ -152,6 +198,9 @@ main() {
 
     # Common task: ensure API key exists (run first so it's available)
     ensure_api_key
+
+    # Common task: rebrand the release files so the OS identifies as Llamora
+    apply_release_branding
 
     # Common task: seed models-override.conf from the packaged default (only if
     # missing) so a user's existing file is preserved across upgrades. Runs

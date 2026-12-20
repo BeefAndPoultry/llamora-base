@@ -35,6 +35,7 @@ gets the complete desktop, while the ISO itself stays small.
 ├── llamora-base.spec          # The RPM spec (name, Requires, %install, %post, %files)
 ├── data/                      # Static files installed by the RPM
 │   ├── agentic.sh             # -> /etc/profile.d/agentic.sh (LLAMA_BASE_URL, LLAMA_API_KEY, ctx size)
+│   ├── llamora-logo-icon.svg  # -> /usr/share/icons/hicolor/scalable/apps/ (LOGO=llamora-logo-icon in os-release)
 │   ├── pi.desktop             # -> /usr/share/kio/servicemenus/pi.desktop ("Open Pi Agent Here")
 │   ├── pi-config-sync.desktop # -> /etc/xdg/autostart/pi-config-sync.desktop (per-login re-sync)
 │   └── models-override.conf   # -> /etc/llamora/models-override.conf (%config(noreplace), the live
@@ -103,17 +104,22 @@ fi
 
 `llamora-postinstall.sh` performs (in order):
 1. **Ensure API key** (every install/update): generates it if missing.
-2. **Seed models-override.conf** (every install/update): copies
+2. **Rebrand release files** (every install/update): rewrites
+   `/usr/lib/os-release`, `/usr/lib/fedora-release` and
+   `/usr/lib/system-release-cpe` so the OS identifies as Llamora (idempotent —
+   skipped when `/usr/lib/os-release` already has `ID=llamora`). See
+   *Release branding* below.
+3. **Seed models-override.conf** (every install/update): copies
    `/etc/llamora/models-override.default.conf` to the live `models-override.conf`
    only when the live file is missing. On a normal upgrade the live file is
    already owned by the RPM as `%config(noreplace)`, so this is a no-op; it
    only matters when the live file was deleted. A user's hand-tuned file is
    preserved across upgrades either way (the shipped `.default` is always
    overwritten).
-3. **Dispatch**: checks `/var/lib/llamora/.initialized` marker:
+4. **Dispatch**: checks `/var/lib/llamora/.initialized` marker:
    - **First install**: runs `llamora-firstinstall.sh`, then writes the marker.
    - **Subsequent installs**: runs `llamora-update.sh`.
-4. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after**
+5. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after**
    dispatch so `models.ini` is up-to-date (updated by `llama-server.service` on first
    install or restart on update).
 
@@ -146,6 +152,31 @@ skips silently when the service is absent and never fails the update.
 
 **Note:** pi-config-sync is now handled by `llamora-postinstall.sh` on every
 install/update, not just in the update hook.
+
+### Release branding — `llamora-postinstall.sh`
+
+Llamora is a Fedora remix and keeps the Fedora package stack, including
+`fedora-release-kde`/`fedora-release-common`, whose files own the release
+branding. To make the OS identify as Llamora, `llamora-postinstall.sh`
+rewrites the release files on every install/update (idempotent — it skips
+when `ID=llamora` is already present in `/usr/lib/os-release`):
+
+- `/usr/lib/os-release` — `NAME="Llamora Linux"`, `ID=llamora`,
+  `ID_LIKE=fedora`, `PRETTY_NAME="Llamora Linux 45 (KDE Plasma Desktop
+  Edition)"`, `LOGO=llamora-logo-icon`, Llamora URLs, no `SUPPORT_END`.
+- `/usr/lib/fedora-release` — `Llamora Linux release 45` (this feeds GRUB's
+  `GRUB_DISTRIBUTOR`).
+- `/usr/lib/system-release-cpe` — `cpe:/o:llamora:llamora:45`.
+
+`/etc/os-release`, `/etc/fedora-release` and `/etc/system-release` are
+symlinks to these files. BLS boot entries (`/boot/loader/entries/*.conf`) and
+the grub-btrfs snapshots submenu pick the name up from os-release at kernel
+install / grub regeneration time.
+
+**Caveat:** `/usr/lib/os-release` is owned by `fedora-release-common`, so a
+future update of that package restores the Fedora file until the next
+`llamora-base` update re-brands it (the branding step runs on every update,
+so the window is small).
 
 ## Building the RPM locally
 
