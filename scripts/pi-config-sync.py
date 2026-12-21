@@ -22,6 +22,13 @@ is picked up):
 It is deliberately defensive: any missing source file, missing pi install, or
 parse problem degrades to safe defaults (or a no-op) and exits ``0`` so it can
 safely run as an unattended login autostart entry that never blocks a session.
+
+The same per-home reconciliation also configures **autocomplete-rs** (LLM-powered
+bash completion, a Rust port of autocomplete-sh with the same config format and
+CLI): it copies the packaged binary into ``~/.local/bin/autocomplete``, points
+``~/.autocomplete/config`` at the live llama-server, and enables it from
+``~/.bashrc`` — refreshed on every install and every login, while preserving any
+config keys the user has set themselves.
 """
 
 from __future__ import annotations
@@ -30,6 +37,7 @@ import argparse
 import configparser
 import json
 import os
+import shutil
 import stat
 import sys
 import pwd
@@ -52,6 +60,38 @@ MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
 # admin's own customizations under /root are never propagated to regular users.
 APPEND_SYSTEM_PATH = "/etc/skel/.pi/agent/APPEND_SYSTEM.md"
 SKILLS_DIR_PATH = "/etc/skel/.pi/agent/skills"
+
+# autocomplete-rs (LLM-powered bash completion; a Rust port of autocomplete-sh
+# with the same CLI and ~/.autocomplete/config format). The tool itself ships
+# inside this package at /usr/libexec/llamora/autocomplete; sync_autocomplete()
+# installs it per user the way upstream's installer does (~/.local/bin on PATH,
+# ~/.autocomplete/config, a shell hook in ~/.bashrc), with the config pointing
+# at the live local server.
+AUTOCOMPLETE_SRC_PATH = "/usr/libexec/llamora/autocomplete"
+ACRS_FALLBACK_MODEL = "qwen4-35b"  # when models.ini yields no usable preset
+ACRS_TIMEOUT_SECONDS = 600
+# Keys always refreshed from the live context (so a rotated API key or a new
+# model preset propagates); everything else in the config is user property.
+ACRS_MANAGED_KEYS = ("provider", "endpoint", "model", "openai_api_key")
+# Keys seeded only when missing, so a user's own tuning survives re-syncs.
+ACRS_SEEDED_KEYS = {
+    "timeout": ACRS_TIMEOUT_SECONDS,
+    # Llamora's PRETTY_NAME ("Llamora Linux 45 (KDE Plasma Desktop Edition)")
+    # means nothing to an LLM; report the familiar upstream base instead.
+    "os_name": "Fedora KDE",
+}
+ACRS_BASHRC_MARKER = "# Llamora: autocomplete-rs (managed block)"
+ACRS_BASHRC_BLOCK = """\
+# Llamora: autocomplete-rs (managed block)
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+if [ -x "$HOME/.local/bin/autocomplete" ]; then
+    eval "$(autocomplete --shell-bash-hook)"
+fi
+# End Llamora autocomplete-rs block
+"""
 
 
 def parse_args(argv):
@@ -405,6 +445,122 @@ def _sync_user_skills(agent_dir):
         return False
 
 
+def _acrs_same_file(a, b):
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        return fa.read() == fb.read()
+
+
+def _install_autocomplete_bin(home):
+    """Copy the packaged autocomplete-rs binary to ~/.local/bin/autocomplete.
+
+    Mirrors upstream's installer layout (the tool must be on PATH for both the
+    bashrc hook and the ``autocomplete`` CLI). Re-copy only when the content
+    differs, so a package upgrade propagates but an up-to-date user tree is not
+    touched.
+    """
+    if not os.path.isfile(AUTOCOMPLETE_SRC_PATH):
+        return
+    dst = os.path.join(home, ".local", "bin", "autocomplete")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    if os.path.isfile(dst) and _acrs_same_file(AUTOCOMPLETE_SRC_PATH, dst):
+        return
+    shutil.copy2(AUTOCOMPLETE_SRC_PATH, dst)
+    os.chmod(dst, 0o755)
+
+
+def _merge_acrs_config(path, managed, seeded):
+    """Merge managed/seeded keys into an autocomplete-rs config file.
+
+    The config is a flat ``key: value`` file (written by the tool's
+    ``build_config``). Managed keys are always rewritten; seeded keys are only
+    written when absent; every other line — including comments and user-tuned
+    keys — is preserved verbatim.
+    """
+    lines = []
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+
+    positions = {}
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or ":" not in stripped:
+            continue
+        positions[stripped.split(":", 1)[0].strip()] = i
+
+    def put(key, value):
+        text = f"{key}: {value}"
+        if key in positions:
+            lines[positions[key]] = text
+        else:
+            lines.append(text)
+            positions[key] = len(lines) - 1
+
+    for key, value in managed.items():
+        put(key, value)
+    for key, value in seeded.items():
+        if key not in positions:
+            put(key, value)
+
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def _ensure_acrs_bashrc(home):
+    """Append the marker-guarded autocomplete-rs block to ~/.bashrc (once).
+
+    Uses an absolute-path executable check instead of upstream's
+    ``command -v`` lookup so the hook works even when ~/.local/bin is not
+    (yet) on PATH.
+    """
+    rc = os.path.join(home, ".bashrc")
+    content = ""
+    if os.path.isfile(rc):
+        with open(rc, encoding="utf-8", errors="replace") as fh:
+            content = fh.read()
+    if ACRS_BASHRC_MARKER in content:
+        return
+    separator = "" if not content or content.endswith("\n") else "\n"
+    with open(rc, "a", encoding="utf-8") as fh:
+        fh.write(separator + ACRS_BASHRC_BLOCK)
+
+
+def sync_autocomplete(home, ctx):
+    """Configure autocomplete-rs for one user home.
+
+    Three idempotent steps: the CLI binary in ~/.local/bin, the merged config
+    in ~/.autocomplete/config (managed keys always refreshed from ``ctx`` —
+    provider/endpoint/model/api key — user keys preserved), and the managed
+    ~/.bashrc block. Returns True on success; failures are reported but never
+    raised, so sync_home stays resilient.
+    """
+    if not home or not os.path.isdir(home):
+        return False
+
+    try:
+        _install_autocomplete_bin(home)
+
+        cfg_dir = os.path.join(home, ".autocomplete")
+        os.makedirs(os.path.join(cfg_dir, "cache"), exist_ok=True)
+        model = ctx["model_id"]
+        if model == DEFAULT_MODEL_ID:  # models.ini missing or unreadable
+            model = ACRS_FALLBACK_MODEL
+        managed = {
+            "provider": "openai",
+            "endpoint": f"http://{ctx['host']}:{ctx['port']}/v1/chat/completions",
+            "model": model,
+            "openai_api_key": ctx["api_key"],
+        }
+        seeded = dict(ACRS_SEEDED_KEYS)
+        _merge_acrs_config(os.path.join(cfg_dir, "config"), managed, seeded)
+
+        _ensure_acrs_bashrc(home)
+    except OSError as exc:
+        print(f"pi-config-sync: warning: autocomplete sync failed for {home!r}: {exc}")
+        return False
+    return True
+
+
 def sync_home(home):
     if not home or not os.path.isdir(home):
         print(f"pi-config-sync: skipping, no such user home '{home}'")
@@ -447,6 +603,13 @@ def sync_home(home):
             wrote += 1
     except Exception as exc:
         print(f"pi-config-sync: warning: _sync_user_skills({agent_dir!r}) failed: {exc}")
+
+    # autocomplete-rs: binary + config + bashrc hook for this home (runs before
+    # the chown below so files created as root here are handed back to the user).
+    try:
+        sync_autocomplete(home, ctx)
+    except Exception as exc:
+        print(f"pi-config-sync: warning: sync_autocomplete({home!r}) failed: {exc}")
 
     # Any file we (or a previous run) created as root under this home is owned by
     # root; hand the tree back to its user so it stays usable without sudo.

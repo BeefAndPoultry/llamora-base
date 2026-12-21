@@ -27,7 +27,7 @@ jobs:
             rpm-build fedora-rpm-macros rpmautospec \
             cmake gcc-c++ extra-cmake-modules qt6-qtbase-devel \
             kf6-kcoreaddons-devel kf6-ki18n-devel libksysguard-devel \
-            lm_sensors-devel systemd-rpm-macros copr-cli
+            lm_sensors-devel systemd-rpm-macros cargo copr-cli
 
       - name: Build the RPM
         # --no-install: rpm -ivh runs %post (snapper/zswap/systemctl), which are

@@ -1,3 +1,7 @@
 # Python bytecode cache
 __pycache__/
 *.py[cod]
+
+# Rust build artifacts (autocomplete-rs is built in the RPM %build tree;
+# ignore local `cargo build` output if anyone builds in-tree)
+autocomplete-rs/target/

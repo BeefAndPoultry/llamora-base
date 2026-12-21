@@ -33,8 +33,12 @@ gets the complete desktop, while the ISO itself stays small.
 
 ```text
 ├── llamora-base.spec          # The RPM spec (name, Requires, %install, %post, %files)
+├── autocomplete-rs/           # Rust source of autocomplete (LLM bash completion, a port of
+│                              # autocomplete.sh); built with cargo in the spec's %build
+│                              # (MIT; license text in data/autocomplete-rs-LICENSE)
 ├── data/                      # Static files installed by the RPM
 │   ├── agentic.sh             # -> /etc/profile.d/agentic.sh (LLAMA_BASE_URL, LLAMA_API_KEY, ctx size)
+│   ├── autocomplete-rs-LICENSE # MIT license text for the bundled autocomplete-rs (%license)
 │   ├── pi.desktop             # -> /usr/share/kio/servicemenus/pi.desktop ("Open Pi Agent Here")
 │   ├── pi-config-sync.desktop # -> /etc/xdg/autostart/pi-config-sync.desktop (per-login re-sync)
 │   └── models-override.conf   # -> /etc/llamora/models-override.conf (%config(noreplace), the live
@@ -46,7 +50,7 @@ gets the complete desktop, while the ISO itself stays small.
 │   ├── llamora-update.sh      # Per-upgrade hook (restart server, re-sync pi configs)
 │   ├── llama-cpp-launcher.sh  # exec llama-server with models preset + optional API key
 │   ├── llama-cpp-populate-models.py  # RAM/VRAM tier detection -> models.ini
-│   ├── pi-config-sync.py      # Writes ~/.pi/agent/{auth,models,settings}.json
+│   ├── pi-config-sync.py      # Writes ~/.pi/agent/{auth,models,settings}.json + per-user autocomplete-rs setup
 │   ├── generate_key.py        # 8-word API key generator (secrets.SystemRandom)
 │   ├── create-shortcuts.sh    # Writes the 7 desktop shortcuts (idempotent, never clobbers)
 │   ├── install-zswap.sh       # zswap + btrfs swapfile setup
@@ -72,6 +76,10 @@ gets the complete desktop, while the ISO itself stays small.
   (`kcoreaddons_add_plugin` via `CMakeLists.txt`) and install it to
   `/usr/lib64/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so`
   (+ `metadata.json`).
+- `autocomplete-rs/` is built from source with `cargo build --release --locked`
+  (`BuildRequires: cargo`; falls back to `~/.cargo/bin/cargo` for rustup dev
+  machines) and its binary is installed to `/usr/libexec/llamora/autocomplete`,
+  from where pi-config-sync.py copies it per user.
 - All `scripts/*.sh` and `scripts/*.py` are installed to
   `/usr/libexec/llamora/` with mode `0755` (Python scripts get an explicit
   `chmod 0755`).
@@ -252,6 +260,17 @@ root — it chowns the result to the home owner):
 - `~/.pi/agent/models.json` — provider/model catalog from the active preset in
   `/var/lib/llama-cpp/models.ini` (model id + context window).
 - `~/.pi/agent/settings.json` — default provider/modeling level.
+
+It also configures **autocomplete-rs** (LLM-powered bash completion, a Rust
+port of autocomplete-sh with the same CLI and config format) per home: copies
+the packaged `autocomplete` binary to `~/.local/bin/autocomplete` (only when
+the content differs, so upgrades propagate), merges `~/.autocomplete/config`
+(provider/endpoint/model/API key always refreshed from the live context, so a
+rotated key or new model preset propagates; user keys like `temperature` are
+preserved; `timeout` seeded only when missing), and appends a marker-guarded
+`eval "$(autocomplete --shell-bash-hook)"` block to `~/.bashrc`. Double-TAB
+then suggests commands from the local model when regular completion finds no
+matches.
 
 ### Plasma pi-agent widget — updates script
 

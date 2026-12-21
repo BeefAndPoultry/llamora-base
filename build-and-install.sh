@@ -25,6 +25,21 @@
 
 set -euo pipefail
 
+# ---- flags -------------------------------------------------------------------
+# The usage block above advertises --no-install / --no-deps; parse them into
+# the same variables the rest of the script reads. Unknown args are an error
+# rather than silently ignored (a typo'd --no-install would otherwise build
+# and then fail the root check).
+NO_INSTALL="${NO_INSTALL:-0}"
+NO_DEPS="${NO_DEPS:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --no-install) NO_INSTALL=1 ;;
+        --no-deps)    NO_DEPS=1 ;;
+        *) echo "error: unknown argument: $arg" >&2; exit 1 ;;
+    esac
+done
+
 # ---- locate repo + resolve version -----------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
@@ -45,11 +60,12 @@ echo ">>> rpmbuild root: ${RPMBUILD_ROOT}"
 # ---- dependencies -----------------------------------------------------------
 # Tools that supply the macros rpmbuild otherwise lacks.
 MACRO_PKGS=("rpmautospec" "fedora-rpm-macros")
-# Build-time deps of the spec (plugin compiles in %build).
+# Build-time deps of the spec (ksystemstats plugin + autocomplete-rs compile
+# in %build).
 BUILD_PKGS=(
     "cmake" "gcc-c++" "extra-cmake-modules" "qt6-qtbase-devel"
     "kf6-kcoreaddons-devel" "kf6-ki18n-devel" "libksysguard-devel"
-    "lm_sensors-devel" "systemd-rpm-macros"
+    "lm_sensors-devel" "systemd-rpm-macros" "cargo"
 )
 
 missing_pkgs() {
@@ -90,6 +106,7 @@ TARBALL="${SOURCES}/llamora-base-${VERSION}.tar.gz"
       --exclude-vcs \
       --exclude="./build" \
       --exclude="./plugins/ksystemstats-llamacpp/build" \
+      --exclude="./autocomplete-rs/target" \
       --exclude="*.rpm" \
       --exclude="*.tar.gz" \
       .
@@ -110,7 +127,16 @@ sed -i \
 # so pass it explicitly: rpmbuild then writes SOURCES/SPECS and RPMS/SRPMS all
 # under RPMBUILD_ROOT, matching where the tarball and spec were staged.
 cd "${SPECS}"
-rpmbuild -ba --define "_topdir ${RPMBUILD_ROOT}" "${SPEC}"
+# --nodeps only under --no-deps: the BuildRequires gate stays on for managed
+# builds (deps auto-installed above as root), but an opted-out build (e.g. a
+# dev machine whose toolchain comes from rustup rather than RPMs) must not be
+# blocked by it. --nodeps here skips the *build* dependency check only; the
+# runtime Requires are still recorded in the RPM.
+extra_rpmbuild_args=()
+if [ "${NO_DEPS:-0}" = "1" ]; then
+    extra_rpmbuild_args+=(--nodeps)
+fi
+rpmbuild -ba "${extra_rpmbuild_args[@]}" --define "_topdir ${RPMBUILD_ROOT}" "${SPEC}"
 cd - >/dev/null
 
 SRC_RPM="${RPMBUILD_ROOT}/SRPMS/llamora-base-${VERSION}-*.src.rpm"

@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.2
+Version:        0.2.5
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -9,6 +9,7 @@ Source0:        {{{ git_dir_pack }}}
 
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
+BuildRequires:  cargo
 BuildRequires:  extra-cmake-modules
 BuildRequires:  appstream
 BuildRequires:  qt6-qtbase-devel
@@ -24,6 +25,8 @@ BuildRequires:  systemd-rpm-macros
 Requires:       cmake
 Requires:       curl
 Requires:       jq
+Requires:       bc
+Requires:       bash-completion
 Requires:       snapper
 Requires:       grub-btrfs
 Requires:       llama-cpp
@@ -174,6 +177,17 @@ cd plugins/ksystemstats-llamacpp
 %cmake
 %cmake_build
 
+# autocomplete-rs: built from source (a Rust port of autocomplete.sh).
+# BuildRequires: cargo provides /usr/bin/cargo on built systems; on dev
+# machines with a rustup toolchain it may live outside PATH, so fall back
+# to ~/.cargo/bin/cargo. --locked keeps Cargo.lock authoritative.
+# (The CMake block above left the shell inside plugins/ksystemstats-llamacpp,
+# so step back up two levels to the package root first.)
+cd ../..
+cd autocomplete-rs
+CARGO_BIN="$(command -v cargo || printf '%s\n' "${HOME}/.cargo/bin/cargo")"
+"${CARGO_BIN}" build --release --locked
+
 %install
 cd plugins/ksystemstats-llamacpp
 %cmake_install
@@ -238,6 +252,10 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/data/models-override.conf \
     %{buildroot}%{_sysconfdir}/llamora/models-override.conf
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/models-override.conf \
     %{buildroot}%{_sysconfdir}/llamora/models-override.default.conf
+# autocomplete-rs (a Rust port of autocomplete.sh), built in %build and
+# copied per-user by pi-config-sync.py.
+install -D -m 0755 %{_builddir}/%{name}-%{version}/autocomplete-rs/target/release/autocomplete \
+    %{buildroot}%{_libexecdir}/llamora/autocomplete
 
 %post
 # Runs automatically when the RPM is installed or upgraded via dnf5.
@@ -250,9 +268,11 @@ if ! %{_libexecdir}/llamora/llamora-postinstall.sh; then
 fi
 
 %files
+%license data/autocomplete-rs-LICENSE
 %dir %{_libexecdir}/llamora
 %{_libexecdir}/llamora/*.sh
 %{_libexecdir}/llamora/*.py
+%{_libexecdir}/llamora/autocomplete
 %{_libdir}/qt6/plugins/ksystemstats/ksystemstats_plugin_llamacpp.so
 %{_libdir}/qt6/plugins/ksystemstats/metadata.json
 /etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
@@ -271,6 +291,24 @@ fi
 /etc/skel/.pi/agent/skills/
 
 %changelog
+* Mon Dec 21 2026 - 0.2.5
+- autocomplete-rs: double-TAB now consults the LLM even when file
+  completion matches (an empty word matches every file, which made the
+  LLM branch unreachable in any directory with files); the LLM only
+  yields to file completion when a non-empty word already narrowed it
+- autocomplete-rs: guard COMP_CWORD=-1 on empty lines (fixes
+  "COMP_WORDS: bad array subscript" on a bare double-TAB)
+
+* Mon Dec 21 2026 - 0.2.4
+- Build autocomplete-rs from source in %build (cargo) instead of shipping a
+  prebuilt binary in scripts/; add BuildRequires: cargo
+
+* Sun Dec 20 2026 - 0.2.3
+- Ship autocomplete-rs (LLM-powered bash completion, MIT, Rust port of
+  autocomplete.sh): pi-config-sync.py now installs it per user
+  (~/.local/bin/autocomplete, config pointed at the live llama-server,
+  managed ~/.bashrc hook) on every install and login
+
 * Fri Dec 18 2026 - 0.2.2
 - Better auto install of Nvidia drivers
 - Tweak Qwen 4 configs
