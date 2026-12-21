@@ -221,7 +221,7 @@ def build_configs(ctx):
         "hideThinkingBlock": True, # maybe depending on computer speed
         "collapseChangelog": True,
         "images": {
-            #"autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails
+            "autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails, maybe need to npm install -g @silvia-odwyer/photon-node@0.3.4
         },
         "compaction": {
             "enabled": True,

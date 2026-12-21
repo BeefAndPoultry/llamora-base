@@ -35,6 +35,7 @@ Requires:       gh
 Requires:       python-huggingface-hub
 Requires:       flatpak
 Requires:       plasma-discover-flatpak
+Requires:       podman
 
 Requires:       linux-firmware
 

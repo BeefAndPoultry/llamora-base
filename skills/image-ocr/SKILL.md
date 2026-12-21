@@ -47,6 +47,10 @@ magick in.png -colorspace Gray -normalize pre.png
 
 # Last resort for stubborn photos: hard binarization
 magick in.png -colorspace Gray -threshold 50% pre.png
+
+# Dark-theme screenshots (light text on dark bg): plain -negate alone often
+# yields zero words; invert + normalize + upscale together works:
+magick in.png -colorspace Gray -negate -normalize -resize 200% pre.png
 ```
 
 ## Multiple images / batch
@@ -76,6 +80,9 @@ TSV columns: `level page_num block_num par_num line_num word_num left top width 
 ```bash
 # Words OCR'd with confidence < 80 (review candidates)
 awk -F'\t' '$1==5 && $11!=-1 && $11<80 {print $11": "$12}' out.tsv
+
+# Mean confidence, to A/B-test preprocessing variants
+awk -F'\t' '$1==5 && $11>=0 {s+=$11; n++} END {printf "%.1f over %d words\n", s/n, n}' out.tsv
 ```
 
 ## Notes

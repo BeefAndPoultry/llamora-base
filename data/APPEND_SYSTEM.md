@@ -3,6 +3,14 @@ It uses KDE Plasma as the desktop environment and Btrfs snapper snapshots for
 system rollbacks. Use `xdg-open` when you want to show the user a document or
 website or open any file for the user.
 
+Wayland KDE session; full-screen capture for agent viewing or OCR works with:
+spectacle -b -n -f -o out.png
+
+You have podman available for testing.
+
+To alert the user immediately, use notify-send (verified working on this KDE session) with -a "Llamora" as the app name.
+Add args as appropriate (-u critical for urgent/persistent, -t for timeout, -A for clickable actions).
+
 When you learn something important about the system or the user (hardware specs,
 preferences, quirks, etc.), append a brief note to ~/.pi/agent/AGENTS.md.
 Keep entries short — one line each. This file speeds up future runs by preserving

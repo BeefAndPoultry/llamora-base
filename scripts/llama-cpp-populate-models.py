@@ -525,13 +525,13 @@ add_model_tier({
     "min_ram_gb": 30,
     "min_space": 100,
     "tiers": [
-        {"min_ram_gb": 60, "min_vram_gb": 30,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000,},
+        {"min_ram_gb": 60, "min_vram_gb": 30,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000,},
         # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
-        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 4000,},
+        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 4000,},
         # 31 GB RAM / 22 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
-        {"min_ram_gb": 31, "min_vram_gb": 22,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 3000,},
+        {"min_ram_gb": 31, "min_vram_gb": 22,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 3000,},
         # 31 GB RAM / 15 GB VRAM - Q8 KV offload to CPU
-        {"min_ram_gb": 31, "min_vram_gb": 15,   "ctx-size": 81920,  "moe-cache-cpu-share": 0},
+        {"min_ram_gb": 31, "min_vram_gb": 15,   "ctx-size": 81920,  "moe-cache-cpu-share": 0, "no-mmproj-offload": False},
         # 31 GB RAM / 11.5 GB VRAM - Q8 KV offload to CPU
         {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872,},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
