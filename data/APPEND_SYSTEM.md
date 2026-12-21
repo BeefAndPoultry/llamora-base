@@ -8,7 +8,7 @@ spectacle -b -n -f -o out.png
 
 You have podman available for testing.
 
-To alert the user immediately, use notify-send (verified working on this KDE session) with -a "Llamora" as the app name.
+To alert the user immediately, use notify-send with -a "Llamora" as the app name.
 Add args as appropriate (-u critical for urgent/persistent, -t for timeout, -A for clickable actions).
 
 When you learn something important about the system or the user (hardware specs,
