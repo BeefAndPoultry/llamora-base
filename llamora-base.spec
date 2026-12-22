@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.2
+Version:        0.2.3
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -279,6 +279,9 @@ fi
 /etc/skel/.pi/agent/skills/
 
 %changelog
+* Mon Dec 21 2026 - 0.2.3
+- Enable btrfs quotas (qgroups) and rescan on first install
+
 * Fri Dec 18 2026 - 0.2.2
 - Better auto install of Nvidia drivers
 - Tweak Qwen 4 configs
