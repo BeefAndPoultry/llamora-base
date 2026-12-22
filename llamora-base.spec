@@ -132,6 +132,15 @@ Requires:       espeak-ng
 Requires:       speech-dispatcher
 Requires:       alsa-utils
 
+# Office
+Requires:       libreoffice
+Requires:       libreoffice-calc
+Requires:       libreoffice-writer
+Requires:       libreoffice-impress
+Requires:       odfpy
+Requires:       python-openpyxl
+Requires:       sqlite
+
 Requires:       gwenview
 Requires:       hplip
 Requires:       kde-gtk-config
