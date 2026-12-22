@@ -1,0 +1,121 @@
+---
+name: office-docs
+description: Inspect, edit, and create spreadsheets (.ods, .xlsx, .xls, .csv), word processing documents (.odt, .docx, .doc, .rtf), presentations (.odp, .pptx), and calendar/contact files (.ics, .vcf) using SQLite, Markdown, odfpy, openpyxl, and headless LibreOffice.
+---
+
+# Office Documents, Spreadsheets & Productivity Files
+
+Do not load raw binary archives (`.ods`, `.xlsx`, `.odt`, `.docx`, `.odp`, `.pptx`) or large CSVs directly into context. Convert or parse them into `/tmp/` working files (`SQLite` or `Markdown`) first so only compact query results enter the context window.
+
+---
+
+## Part 1: Spreadsheets (`.ods`, `.xlsx`, `.xls`, `.csv`)
+
+### A. Import & Export via SQLite (`import-sheet.py` & `export-sheet.py`)
+`import-sheet.py` loads single-sheet files, `.csv` files, or every tab of a multi-sheet workbook into separate tables in `/tmp/work.db`:
+
+```bash
+# Import all sheets (or a single CSV) into /tmp/work.db
+import-sheet.py /path/to/workbook.ods [/tmp/work.db] [optional_single_table_name]
+
+# Export specific tables (or omit table names to export all tables)
+export-sheet.py /tmp/work.db /path/to/output.ods [table1 table2 ...]
+export-sheet.py /tmp/work.db /path/to/output.xlsx [table1 table2 ...]
+export-sheet.py /tmp/work.db /path/to/output.csv single_table
+export-sheet.py /tmp/work.db /path/to/output.pdf [table1 table2 ...]
+```
+
+### B. Fix Column Data Types in SQLite
+`import-sheet.py` stores all columns as `TEXT`, which breaks `SUM()`, `AVG()`, and numeric `ORDER BY`. Because SQLite does not support `ALTER TABLE ... ALTER COLUMN`, inspect the top rows (`sqlite3 -header -column /tmp/work.db "SELECT * FROM raw_import LIMIT 5;"`) and recreate the table with explicit casts:
+
+```sql
+CREATE TABLE data AS
+SELECT
+    id,
+    name,
+    CAST(quantity AS INTEGER) AS quantity,
+    CAST(REPLACE(REPLACE(price, '$', ''), ',', '') AS REAL) AS price
+FROM raw_import;
+DROP TABLE raw_import;
+```
+
+### C. In-Place Formula & Style Preservation (`openpyxl` & `odfpy`)
+When updating an existing template where formulas, charts, or cell colors must stay intact, edit the file directly in Python rather than round-tripping through SQLite:
+* **`.xlsx`:** Load with `openpyxl.load_workbook("file.xlsx", data_only=False)`, assign `ws["B4"] = 42`, and call `wb.save("file.xlsx")`.
+* **`.ods`:** Load with `odf.opendocument.load("file.ods")` and modify `TableCell` elements via `odfpy`.
+
+---
+
+## Part 2: Word Processing Documents (`.odt`, `.docx`, `.doc`, `.rtf`)
+
+### 1. Convert Document to Markdown (`doc-to-md.sh`)
+Convert rich documents into CommonMark Markdown (defaults to `/tmp/<basename>.md`) before reading or editing:
+
+```bash
+doc-to-md.sh /path/to/document.docx [/tmp/document.md]
+```
+
+### 2. Convert Markdown to Document (`md-to-doc.sh`)
+Render a Markdown file back into `.odt`, `.docx`, `.rtf`, or `.pdf` (inferred from the output extension):
+
+```bash
+md-to-doc.sh /tmp/document.md /path/to/output.odt
+md-to-doc.sh /tmp/document.md /path/to/output.docx
+md-to-doc.sh /tmp/document.md /path/to/output.pdf
+```
+
+### 3. Caveats
+* **CommonMark Scope:** LibreOffice Writer targets standard CommonMark. Stick to standard headings (`#`), bold/italic, lists, blockquotes, code blocks, and links; avoid complex GFM extensions (task checkboxes, footnotes).
+* **Layout & Media:** Round-tripping through Markdown strips complex multi-column layouts, headers/footers, tracked changes, and embedded images.
+* **LibreOffice Markdown Filter Losses:** The `md:Markdown` export emits blockquotes as plain paragraphs (the `>` marker is dropped) and drops code-fence language hints (```python becomes ```). Don't rely on `doc-to-md.sh` output to preserve those constructs.
+
+---
+
+## Part 3: Presentations (`.odp`, `.pptx`)
+
+`doc-to-md.sh` uses LibreOffice Writer's Markdown filter and **will fail** on presentations. Use `ppt-to-md.py` to extract slide text and speaker notes into Markdown (defaults to `/tmp/<basename>.md`):
+
+```bash
+ppt-to-md.py /path/to/deck.pptx [/tmp/deck.md]
+ppt-to-md.py /path/to/deck.odp [/tmp/deck.md]
+```
+
+* **Convert presentations to PDF:** Use `soffice --headless -env:UserInstallation="file:///tmp/lo_ppt_$$" --convert-to pdf --outdir /tmp/ deck.odp`.
+
+---
+
+## Part 4: Calendar (`.ics`) & Contact (`.vcf`) Files
+
+`.ics` (iCalendar) and `.vcf` (vCard) files are line-folded plain text (`CRLF` line endings, lines >75 octets wrapped with a leading space). Unfold wrapped lines before parsing with shell tools, or use Python:
+
+* **Quick shell inspection (unfolding continuation lines first):**
+  ```bash
+  # Unfold wrapped lines and inspect summary/time/attendees in .ics
+  sed ':a;N;$!ba;s/\r\n //g;s/\n //g' invite.ics | grep -E '^(SUMMARY|DTSTART|DTEND|LOCATION|ORGANIZER|ATTENDEE):'
+
+  # Unfold wrapped lines and inspect names/emails/phones in .vcf
+  sed ':a;N;$!ba;s/\r\n //g;s/\n //g' contacts.vcf | grep -E '^(FN|EMAIL|TEL|ORG):'
+  ```
+
+* **Generate a clean `.ics` event via Python:**
+  ```python
+  from datetime import datetime, timezone
+  import uuid
+
+  lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Llamora//PiAgent//EN",
+      "BEGIN:VEVENT",
+      f"UID:{uuid.uuid4()}",
+      f"DTSTAMP:{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}",
+      "DTSTART:20261222T140000Z",
+      "DTEND:20261222T150000Z",
+      "SUMMARY:Project Sync",
+      "END:VEVENT",
+      "END:VCALENDAR",
+      "",
+  ]
+  with open("/tmp/event.ics", "wb") as f:
+      f.write("\r\n".join(lines).encode("utf-8"))
+  ```

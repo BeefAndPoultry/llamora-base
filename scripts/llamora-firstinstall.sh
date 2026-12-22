@@ -37,6 +37,33 @@ setup_snapper() {
     systemctl enable --now grub-btrfsd.service
 }
 
+setup_btrfs_quotas() {
+    # Enable Btrfs quotas (qgroups) on the root filesystem so per-subvolume
+    # space is tracked and snapshot send/receive works. Quotas are a
+    # per-filesystem property: one enable + one recursive rescan on / covers
+    # every subvolume of that filesystem (Llamora's @ and @home live on the
+    # same device). Deliberately NOT done for other btrfs devices. Best-effort:
+    # never fail first boot.
+    if [ "$(findmnt -n -o FSTYPE /)" != "btrfs" ]; then
+        log "QUOTAS: / is not btrfs; skipping."
+        return
+    fi
+    if btrfs quota enable /; then
+        log "Enabled btrfs quotas on /."
+    else
+        log "QUOTAS: enable on / failed; continuing." >&2
+        return
+    fi
+    # The rescan walks the whole subvolume tree once so pre-existing
+    # subvolumes (e.g. snapper snapshots) get qgroups; it can take a while on
+    # large filesystems, so failures here are non-fatal.
+    if btrfs quota rescan /; then
+        log "Quota rescan of / complete."
+    else
+        log "QUOTAS: rescan of / failed; accounting may be incomplete." >&2
+    fi
+}
+
 create_user_desktop_shortcuts() {
     # Place the same shortcuts on each existing user's ~/Desktop. First boot
     # runs as root, so the freshly written .desktop files are root-owned; chown
@@ -95,6 +122,9 @@ main() {
     log "Starting one-time Llamora setup"
 
     setup_snapper
+
+    # Enable btrfs quotas so snapshot space accounting and send/receive work
+    setup_btrfs_quotas
 
     # Configure zswap (best-effort; skip on systems where it doesn't apply)
     if [ -f "${SCRIPT_DIR}/install-zswap.sh" ]; then
