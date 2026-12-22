@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.3
+Version:        0.2.4
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -142,7 +142,6 @@ Requires:       python-openpyxl
 Requires:       sqlite
 
 Requires:       gwenview
-Requires:       hplip
 Requires:       kde-gtk-config
 Requires:       kdeplasma-addons
 Requires:       kfind
@@ -160,7 +159,6 @@ Requires:       samba
 Requires:       samba-client
 Requires:       samba-usershares
 Requires:       spectacle
-Requires:       system-config-printer-udev
 Requires:       systemd-oomd-defaults
 
 # Fonts
@@ -279,6 +277,9 @@ fi
 /etc/skel/.pi/agent/skills/
 
 %changelog
+* Tue Dec 22 2026 - 0.2.4
+- Office document and spreadsheet handling
+
 * Mon Dec 21 2026 - 0.2.3
 - Enable btrfs quotas (qgroups) and rescan on first install
 

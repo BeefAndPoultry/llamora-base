@@ -67,6 +67,7 @@ md-to-doc.sh /tmp/document.md /path/to/output.pdf
 ### 3. Caveats
 * **CommonMark Scope:** LibreOffice Writer targets standard CommonMark. Stick to standard headings (`#`), bold/italic, lists, blockquotes, code blocks, and links; avoid complex GFM extensions (task checkboxes, footnotes).
 * **Layout & Media:** Round-tripping through Markdown strips complex multi-column layouts, headers/footers, tracked changes, and embedded images.
+* **LibreOffice Markdown Filter Losses:** The `md:Markdown` export emits blockquotes as plain paragraphs (the `>` marker is dropped) and drops code-fence language hints (```python becomes ```). Don't rely on `doc-to-md.sh` output to preserve those constructs.
 
 ---
 
@@ -116,5 +117,5 @@ ppt-to-md.py /path/to/deck.odp [/tmp/deck.md]
       "",
   ]
   with open("/tmp/event.ics", "wb") as f:
-      f.write("\(\r\\)n".join(lines).encode("utf-8"))
+      f.write("\r\n".join(lines).encode("utf-8"))
   ```

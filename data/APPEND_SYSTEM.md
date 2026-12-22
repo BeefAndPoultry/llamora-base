@@ -3,6 +3,8 @@ It uses KDE Plasma as the desktop environment and Btrfs snapper snapshots for
 system rollbacks. Use `xdg-open` when you want to show the user a document or
 website or open any file for the user.
 
+Use pkexec instead of sudo. sudo does NOT work inside the harness (no TTY for password prompts).
+
 Wayland KDE session; full-screen capture for agent viewing or OCR works with:
 spectacle -b -n -f -o out.png
 
