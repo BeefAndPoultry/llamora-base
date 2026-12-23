@@ -52,6 +52,7 @@ MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
 # admin's own customizations under /root are never propagated to regular users.
 APPEND_SYSTEM_PATH = "/etc/skel/.pi/agent/APPEND_SYSTEM.md"
 SKILLS_DIR_PATH = "/etc/skel/.pi/agent/skills"
+EXTENSIONS_DIR_PATH = "/etc/skel/.pi/agent/extensions"
 
 
 def parse_args(argv):
@@ -213,7 +214,7 @@ def build_configs(ctx):
         "lastChangelogVersion": "1.9.1",
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
-        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+skill_manage"],
+        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+skill_manage", "+delegate"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
         "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
@@ -312,13 +313,14 @@ def _read_append_system_template():
 
 
 def _sync_tree(src, dst):
-    """Recursively copy ``src`` into ``dst``, skipping entries that already exist.
+    """Recursively copy ``src`` into ``dst``, overwriting files that differ.
 
-    Existing files are never overwritten, so a user's customizations survive
-    subsequent syncs; only genuinely missing files are created. Returns True when
-    at least one file was created, False when everything already existed.
+    Missing files are created. Existing files are overwritten only if their
+    contents differ from the source (byte-for-byte comparison); files that
+    already match are left untouched. Returns True when at least one file was
+    created or overwritten, False when everything already matched.
     """
-    created = False
+    changed = False
     try:
         names = sorted(os.listdir(src))
     except OSError:
@@ -330,7 +332,7 @@ def _sync_tree(src, dst):
             if os.path.isdir(s) and not os.path.islink(s):
                 os.makedirs(d, exist_ok=True)
                 if _sync_tree(s, d):
-                    created = True
+                    changed = True
             elif not os.path.lexists(d):
                 os.makedirs(os.path.dirname(d), exist_ok=True)
                 try:
@@ -339,11 +341,23 @@ def _sync_tree(src, dst):
                     # Cross-device or otherwise non-linkable; fall back to copy.
                     import shutil
                     shutil.copy2(s, d)
-                created = True
+                changed = True
+            else:
+                # Destination exists — compare contents and overwrite if different.
+                try:
+                    with open(s, "rb") as fsrc, open(d, "rb") as fdst:
+                        if fsrc.read() == fdst.read():
+                            continue  # Already matches, skip
+                except OSError:
+                    pass  # Can't read; fall through to overwrite
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                import shutil
+                shutil.copy2(s, d)
+                changed = True
         except OSError:
             # Best-effort: one unreadable/failed entry must not abort the rest.
             continue
-    return created
+    return changed
 
 
 def _write_append_system(agent_dir):
@@ -390,16 +404,36 @@ def _write_agents(agent_dir):
 def _sync_user_skills(agent_dir):
     """Copy the packaged skills from SKILLS_DIR_PATH into the user's skills dir.
 
-    Files that already exist in the user's tree are left untouched so local
-    customizations survive; only missing files are added (a package upgrade that
-    ships a brand-new skill propagates to existing users). Returns True when at
-    least one file was created. Never fails — any error is swallowed so
-    sync_home stays resilient.
+    Missing files are added, and existing files whose contents differ from the
+    packaged version are overwritten so template changes propagate on upgrade
+    (a local edit to a packaged file is replaced); files that already match are
+    left untouched. Returns True when at least one file was created or
+    overwritten. Never fails — any error is swallowed so sync_home stays
+    resilient.
     """
     dst = os.path.join(agent_dir, "skills")
     try:
         os.makedirs(dst, exist_ok=True)
         return _sync_tree(SKILLS_DIR_PATH, dst)
+    except OSError:
+        return False
+
+
+def _sync_user_extensions(agent_dir):
+    """Copy the packaged extensions from EXTENSIONS_DIR_PATH into the user's
+    extensions dir.
+
+    Same policy as skills: missing files are added, and existing files whose
+    contents differ from the packaged version are overwritten so template
+    changes propagate on upgrade (a local edit to a packaged file is replaced);
+    files that already match are left untouched. Returns True when at least one
+    file was created or overwritten. Never fails — any error is swallowed so
+    sync_home stays resilient.
+    """
+    dst = os.path.join(agent_dir, "extensions")
+    try:
+        os.makedirs(dst, exist_ok=True)
+        return _sync_tree(EXTENSIONS_DIR_PATH, dst)
     except OSError:
         return False
 
@@ -438,14 +472,24 @@ def sync_home(home):
         print(f"pi-config-sync: warning: _write_agents({agent_dir!r}) failed: {exc}")
 
     # Copy the packaged skills (from /etc/skel/.pi/agent/skills) into the
-    # user's skills dir. Missing files are added (so upgrades propagate new
-    # skills), existing files are never overwritten (so user customizations
-    # survive).
+    # user's skills dir. Missing files are added and existing files that differ
+    # from the packaged version are overwritten (so template changes propagate
+    # on upgrade); files that already match are left untouched.
     try:
         if _sync_user_skills(agent_dir):
             wrote += 1
     except Exception as exc:
         print(f"pi-config-sync: warning: _sync_user_skills({agent_dir!r}) failed: {exc}")
+
+    # Copy the packaged extensions (from /etc/skel/.pi/agent/extensions) into
+    # the user's extensions dir. Missing files are added and existing files
+    # that differ from the packaged version are overwritten (so template
+    # changes propagate on upgrade); files that already match are left alone.
+    try:
+        if _sync_user_extensions(agent_dir):
+            wrote += 1
+    except Exception as exc:
+        print(f"pi-config-sync: warning: _sync_user_extensions({agent_dir!r}) failed: {exc}")
 
     # Any file we (or a previous run) created as root under this home is owned by
     # root; hand the tree back to its user so it stays usable without sudo.
@@ -460,7 +504,7 @@ def sync_home(home):
         except Exception as exc:
             print(f"pi-config-sync: warning: _chown_tree({home!r}) failed: {exc}")
 
-    print(f"pi-config-sync: wrote {wrote} of {len(configs) + 2} file(s) to {agent_dir}")
+    print(f"pi-config-sync: wrote {wrote} of {len(configs) + 3} file(s) to {agent_dir}")
     return True
 
 

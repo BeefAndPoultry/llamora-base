@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.4
+Version:        0.2.6
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -35,6 +35,7 @@ Requires:       gh
 Requires:       python-huggingface-hub
 Requires:       flatpak
 Requires:       plasma-discover-flatpak
+Requires:       podman
 
 Requires:       linux-firmware
 
@@ -123,7 +124,9 @@ Requires:       poppler-utils
 Requires:       qpdf
 Requires:       poppler-data
 Requires:       ocrmypdf
-Requires:       pdftoppm
+Requires:       pandoc
+Requires:       pandoc-pdf
+Requires:       weasyprint
 Requires:       tesseract
 Requires:       tesseract-osd
 Requires:       tesseract-langpack-eng
@@ -224,13 +227,17 @@ cp -r %{_builddir}/%{name}-%{version}/plugins/kwin-bridge %{buildroot}%{_datadir
 #   and copies into every user's ~/.pi/agent/APPEND_SYSTEM.md.
 # - skills/ are the packaged skills pi-config-sync.py copies into every user's
 #   ~/.pi/agent/skills/.
+# - extensions/ are the packaged pi extensions pi-config-sync.py copies into
+#   every user's ~/.pi/agent/extensions/.
 # They live in /etc/skel/ (not /root/) so new users get them in their home from
 # day one and so a system admin's own customizations under /root are never
 # propagated to regular users.
 mkdir -p %{buildroot}/etc/skel/.pi/agent/skills
+mkdir -p %{buildroot}/etc/skel/.pi/agent/extensions
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/APPEND_SYSTEM.md \
     %{buildroot}/etc/skel/.pi/agent/APPEND_SYSTEM.md
 cp -r %{_builddir}/%{name}-%{version}/skills/* %{buildroot}/etc/skel/.pi/agent/skills/
+cp -r %{_builddir}/%{name}-%{version}/extensions/* %{buildroot}/etc/skel/.pi/agent/extensions/
 
 # Ship the hardware-detection override under both names:
 # - models-override.conf is the LIVE file, marked %config(noreplace) in %files
@@ -276,8 +283,17 @@ fi
 %{_sysconfdir}/llamora/models-override.default.conf
 /etc/skel/.pi/agent/APPEND_SYSTEM.md
 /etc/skel/.pi/agent/skills/
+/etc/skel/.pi/agent/extensions/
 
 %changelog
+* Wed Dec 23 2026 - 0.2.6
+- Package the delegate pi extension
+- APPEND_SYSTEM.md: podman sandboxing guidance
+- office-docs skill: import-sheet improvements
+
+* Tue Dec 22 2026 - 0.2.5
+- Fixed dependencies
+
 * Tue Dec 22 2026 - 0.2.4
 - Office document and spreadsheet handling
 
