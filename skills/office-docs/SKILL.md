@@ -5,6 +5,8 @@ description: Inspect, edit, and create spreadsheets (.ods, .xlsx, .xls, .csv), w
 
 # Office Documents, Spreadsheets & Productivity Files
 
+The helper scripts (`import-sheet.py`, `export-sheet.py`, `doc-to-md.sh`, `md-to-doc.sh`, `ppt-to-md.py`) live in this skill's `scripts/` subdirectory and are NOT on PATH — invoke them by absolute path, e.g. `~/.pi/agent/skills/office-docs/scripts/doc-to-md.sh`.
+
 Do not load raw binary archives (`.ods`, `.xlsx`, `.odt`, `.docx`, `.odp`, `.pptx`) or large CSVs directly into context. Convert or parse them into `/tmp/` working files (`SQLite` or `Markdown`) first so only compact query results enter the context window.
 
 ---
@@ -17,6 +19,13 @@ Do not load raw binary archives (`.ods`, `.xlsx`, `.odt`, `.docx`, `.odp`, `.ppt
 ```bash
 # Import all sheets (or a single CSV) into /tmp/work.db
 import-sheet.py /path/to/workbook.ods [/tmp/work.db] [optional_single_table_name]
+
+# Handle sheets with title rows above the real header:
+import-sheet.py /path/to/workbook.xlsx /tmp/work.db --skip-rows 3      # drop first N rows, then first remaining row = header
+import-sheet.py /path/to/workbook.xlsx /tmp/work.db --header-row 4     # row 4 (1-indexed, absolute) is the header
+import-sheet.py /path/to/workbook.xlsx /tmp/work.db --range B2:K50     # only that region (A1 notation, inclusive ends)
+
+# --range also accepts open bands: A:C (columns), 2:10 (rows), A1: (open end)
 
 # Export specific tables (or omit table names to export all tables)
 export-sheet.py /tmp/work.db /path/to/output.ods [table1 table2 ...]
@@ -80,6 +89,7 @@ ppt-to-md.py /path/to/deck.pptx [/tmp/deck.md]
 ppt-to-md.py /path/to/deck.odp [/tmp/deck.md]
 ```
 
+* **Image-only decks:** scanned/image-only slides extract as empty slide headings (no `<a:t>` runs exist). Verify with `unzip -p deck.pptx 'ppt/slides/slide*.xml' | grep -c '<a:t>'`; if zero, extract `ppt/media/*.png` and OCR, or convert the deck to PDF and use the pdf-utilities skill.
 * **Convert presentations to PDF:** Use `soffice --headless -env:UserInstallation="file:///tmp/lo_ppt_$$" --convert-to pdf --outdir /tmp/ deck.odp`.
 
 ---
