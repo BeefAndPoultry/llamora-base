@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.5
+Version:        0.2.6
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -286,6 +286,11 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Wed Dec 23 2026 - 0.2.6
+- Package the delegate pi extension
+- APPEND_SYSTEM.md: podman sandboxing guidance
+- office-docs skill: import-sheet improvements
+
 * Tue Dec 22 2026 - 0.2.5
 - Fixed dependencies
 
