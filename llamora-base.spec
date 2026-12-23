@@ -122,7 +122,6 @@ Requires:       poppler-utils
 Requires:       qpdf
 Requires:       poppler-data
 Requires:       ocrmypdf
-Requires:       pdftoppm
 Requires:       tesseract
 Requires:       tesseract-osd
 Requires:       tesseract-langpack-eng
