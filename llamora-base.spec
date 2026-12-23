@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.4
+Version:        0.2.5
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -276,6 +276,9 @@ fi
 /etc/skel/.pi/agent/skills/
 
 %changelog
+* Tue Dec 22 2026 - 0.2.5
+- Fixed dependencies
+
 * Tue Dec 22 2026 - 0.2.4
 - Office document and spreadsheet handling
 
