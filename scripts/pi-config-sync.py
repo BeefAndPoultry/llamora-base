@@ -190,6 +190,7 @@ def build_configs(ctx):
     # Catalog: providers is keyed by provider id (an object, not a list), and
     # each provider's models is a list of model objects. Only the model id,
     # display name and the live context window matter here; pi fills the rest.
+    modalities = ["text"] if model_id in ("lfm3-1.7b", "minicpm5-15b") else ["text", "image"] # TODO: smarter detection, why doesn't pi do this itself when it fills in models-store.json?
     models = {
         "providers": {
             PROVIDER: {
@@ -203,7 +204,7 @@ def build_configs(ctx):
                         "reasoning": True,
                         "contextWindow": context_window,
                         #"maxTokens": max(256, context_window // 16),
-                        #"input": ["text", "image"],
+                        "input": modalities,
                     }
                 ],
             }
@@ -221,7 +222,7 @@ def build_configs(ctx):
         "hideThinkingBlock": True, # maybe depending on computer speed
         "collapseChangelog": True,
         "images": {
-            "autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails
+            "autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails, maybe need to npm install -g @silvia-odwyer/photon-node@0.3.4
         },
         "compaction": {
             "enabled": True,
