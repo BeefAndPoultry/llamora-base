@@ -1,8 +1,8 @@
-# kwin-bridge — Llamora KWin Bridge (issue #49, Phase 1)
+# kwin-bridge — Llamora KWin Bridge (issue #4, Phase 1)
 
 A lightweight **KWin script** that gives the desktop layer visibility into and
 control over Plasma windows. It is the **KWin-side half** of the KWin MCP Server
-proposed in [issue #49](https://github.com/BeefAndPoultry/fedora-agentic/issues/49).
+proposed in [issue #4](https://github.com/BeefAndPoultry/llamora-base/issues/4).
 
 The full system is two parts:
 
@@ -10,7 +10,7 @@ The full system is two parts:
    serialises window state through the `workspace` API and talks to the daemon
    over session D-Bus.
 2. **`desktop-mcp`** — a Rust stdio MCP daemon that owns the D-Bus service
-   `org.fedora.Agentic.KWin` and exposes MCP tools
+   `org.llamora.Agentic.KWin` and exposes MCP tools
    (`list_windows`, `get_active_window`, `focus_window`, `move_window`,
    `minimize_window`, `maximize_window`).
 
@@ -40,13 +40,13 @@ hint and exits 0, so it never blocks first-boot.
 
 Phase 1 uses a **100 ms `QTimer`** poll for queued commands (see `main.js`).
 Once `desktop-mcp` emits D-Bus signals, the bridge can switch to
-event-driven delivery — see issue #49 for the open design question.
+event-driven delivery — see issue #4 for the open design question.
 
 ## D-Bus interface
 
 | | Value |
 | - | ----- |
-| Service | `org.fedora.Agentic.KWin` |
-| Path | `/org/fedora/Agentic/KWin` |
-| Interface | `org.fedora.Agentic.KWin` |
+| Service | `org.llamora.Agentic.KWin` |
+| Path | `/org/llamora/Agentic/KWin` |
+| Interface | `org.llamora.Agentic.KWin` |
 | Methods | `UpdateState(string)`, `PopCommand(callable)` |

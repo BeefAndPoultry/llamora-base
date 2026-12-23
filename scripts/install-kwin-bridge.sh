@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install + enable the Llamora KWin bridge (issue #49, Phase 1 — KWin
+# Install + enable the Llamora KWin bridge (issue #4, Phase 1 — KWin
 # side). This is a POST-INSTALL helper run inside an active KDE session, NOT at
 # KIWI image-build time (there is no KWin on a builder). It is opt-in: nothing
 # runs until the user or admin invokes it.
@@ -9,7 +9,7 @@
 set -uo pipefail
 
 BRIDGE_ID="kwin-bridge"
-DBUS_SERVICE="org.fedora.Agentic.KWin"
+DBUS_SERVICE="org.llamora.Agentic.KWin"
 # Package source shipped in the image. Overridable for local installs / CI.
 PKG_DIR="${1:-/usr/share/kwin-scripts/${BRIDGE_ID}}"
 WINRC_FILE="${WINRC_FILE:-$XDG_CONFIG_HOME/kwinrc}"

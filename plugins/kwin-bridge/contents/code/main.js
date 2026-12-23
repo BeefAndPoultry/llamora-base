@@ -1,4 +1,4 @@
-// KWin bridge for Llamora (issue #49, Phase 1 — KWin side only).
+// KWin bridge for Llamora (issue #4, Phase 1 — KWin side only).
 //
 // Runs inside the KWin scripting environment. It serialises window state via
 // the `workspace` API and pushes snapshots to the desktop-mcp Rust daemon over
@@ -6,13 +6,13 @@
 //
 // NOTE: this script is inert until two things are true:
 //   1. it is installed + enabled (see /usr/local/libexec/install-kwin-bridge.sh), and
-//   2. the desktop-mcp daemon owns the org.fedora.Agentic.KWin D-Bus service.
+//   2. the desktop-mcp daemon owns the org.llamora.Agentic.KWin D-Bus service.
 // Until the daemon exists every callDBus() is wrapped in try/catch below so a
 // missing peer merely logs to stderr instead of spamming KWin's log every 100 ms.
 
-const DBUS_SERVICE = "org.fedora.Agentic.KWin";
-const DBUS_PATH = "/org/fedora/Agentic/KWin";
-const DBUS_IFACE = "org.fedora.Agentic.KWin";
+const DBUS_SERVICE = "org.llamora.Agentic.KWin";
+const DBUS_PATH = "/org/llamora/Agentic/KWin";
+const DBUS_IFACE = "org.llamora.Agentic.KWin";
 
 function serializeWindow(win) {
     if (!win) return null;
@@ -134,7 +134,7 @@ function executeAction(actionJson) {
 
 // Poll the daemon for queued actions. A 100 ms poll is deliberately kept as the
 // Phase 1 default; a future version can switch to D-Bus event-driven signals
-// once desktop-mcp emits them (issue #49 open question).
+// once desktop-mcp emits them (issue #4 open question).
 const timer = new QTimer();
 timer.interval = 100;
 timer.timeout.connect(function () {

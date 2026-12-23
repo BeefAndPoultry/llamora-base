@@ -226,7 +226,7 @@ def build_configs(ctx):
         "compaction": {
             "enabled": True,
             "reserveTokens": 16384,
-            "keepRecentTokens": 16384, # default is 20,000 but that compacted too often, except we're using pi-tuck now
+            "keepRecentTokens": int((context_window-16384) * 0.4), # default of 20,000 is normally too high but we're using pi-tuck now
         },
         "radiusIntroShown": True, # hide the advertisement
         "packages": [
