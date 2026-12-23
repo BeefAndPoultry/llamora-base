@@ -35,6 +35,7 @@ Requires:       gh
 Requires:       python-huggingface-hub
 Requires:       flatpak
 Requires:       plasma-discover-flatpak
+Requires:       podman
 
 Requires:       linux-firmware
 
@@ -104,6 +105,7 @@ Requires:       dolphin-plugins
 Requires:       intel-mediasdk
 Requires:       intel-vpl-gpu-rt
 Requires:       plasma-discover-offline-updates
+Requires:       ark
 
 Requires:       libcanberra-backend-pulse
 Requires:       jack-audio-connection-kit
@@ -122,6 +124,9 @@ Requires:       poppler-utils
 Requires:       qpdf
 Requires:       poppler-data
 Requires:       ocrmypdf
+Requires:       pandoc
+Requires:       pandoc-pdf
+Requires:       weasyprint
 Requires:       tesseract
 Requires:       tesseract-osd
 Requires:       tesseract-langpack-eng
