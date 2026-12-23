@@ -44,6 +44,11 @@ function serializeWindow(win) {
 // Push a state snapshot to the daemon. Never throws: if the daemon is not
 // running (Phase 1 ships this script before the Rust daemon) we log once and
 // keep going instead of flooding KWin's log.
+var DEBUG = true;
+var dbgCount = 0;
+function dbg(msg) {
+    if (DEBUG && dbgCount < 60) { dbgCount++; print("kwin-bridge[dbg]: " + msg); }
+}
 function pushState(payload) {
     try {
         callDBus(
@@ -53,8 +58,9 @@ function pushState(payload) {
             "UpdateState",
             payload
         );
+        dbg("UpdateState OK (" + payload.length + " bytes)");
     } catch (e) {
-        print("kwin-bridge: daemon unreachable, skipping state push (" + e + ")");
+        dbg("UpdateState FAILED: " + e);
     }
 }
 
@@ -132,19 +138,60 @@ function executeAction(actionJson) {
     syncStateToDaemon();
 }
 
-// Poll the daemon for queued actions. A 100 ms poll is deliberately kept as the
-// Phase 1 default; a future version can switch to D-Bus event-driven signals
-// once desktop-mcp emits them (issue #49 open question).
-const timer = new QTimer();
-timer.interval = 100;
-timer.timeout.connect(function () {
+// --- Daemon-presence probe --------------------------------------------------
+// desktop-mcp only owns org.fedora.Agentic.KWin while it runs (it is a
+// per-session stdio MCP server, not a system service). KWin's callDBus logs a
+// qWarning for EVERY failed async D-Bus call, so unconditionally polling
+// GetCommand would flood the journal whenever the daemon is absent. Instead we
+// probe the session bus itself with org.freedesktop.DBus.NameHasOwner — the bus
+// is always up, so this probe never errors — and only poll GetCommand once the
+// daemon actually owns the name.
+var daemonPresent = false;
+var probeTimer = new QTimer();
+probeTimer.interval = 750;
+probeTimer.timeout.connect(function () {
     try {
-        callDBus(DBUS_SERVICE, DBUS_PATH, DBUS_IFACE, "PopCommand", executeAction);
+        callDBus("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                 "org.freedesktop.DBus", "NameHasOwner", DBUS_SERVICE,
+                 function (owned) {
+            var arrived = owned && !daemonPresent;
+            daemonPresent = !!owned;
+            // Daemon just appeared: push a fresh state snapshot right away so
+            // list_windows works without waiting for the next GetCommand poll.
+            if (arrived) syncStateToDaemon();
+        });
     } catch (e) {
-        // daemon not running yet — ignore until it is.
+        // Session bus not reachable yet (very early boot) — retry next tick.
     }
 });
-timer.start();
+probeTimer.start();
+
+// --- Command poll -----------------------------------------------------------
+// 100 ms GetCommand poll, but ONLY while the daemon owns the name, so failed
+// polls (and their KWin log warnings) never happen when it is absent.
+//
+// KWin's callDBus is callback-based: the last callable argument is the reply
+// handler, invoked with the method's return values on success and NOT invoked
+// on error. GetCommand returns a single string, delivered here as `cmd`.
+var pollTimer = new QTimer();
+pollTimer.interval = 100;
+var pollCount = 0;
+pollTimer.timeout.connect(function () {
+    if (!daemonPresent) return;
+    pollCount++;
+    callDBus(DBUS_SERVICE, DBUS_PATH, DBUS_IFACE, "GetCommand",
+             function (cmd) {
+                 if (pollCount % 50 === 0) dbg("GetCommand OK -> " + JSON.stringify(cmd));
+                 if (!cmd) return; // idle ("" return)
+                 if (cmd === "__refresh__") {
+                     // Daemon has never seen a state push — send a fresh one.
+                     syncStateToDaemon();
+                     return;
+                 }
+                 executeAction(cmd);
+             });
+});
+pollTimer.start();
 
 // Hook workspace signals for real-time state updates.
 try {
@@ -156,3 +203,4 @@ try {
 }
 
 syncStateToDaemon();
+dbg("script loaded, signals hooked, timer started");

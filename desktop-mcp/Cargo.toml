@@ -1,0 +1,15 @@
+[package]
+name = "desktop-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "MCP daemon bridging MCP clients to KWin window state via session D-Bus (issue #49)"
+license = "MIT"
+
+[dependencies]
+zbus = "5"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "io-std", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+strip = true
