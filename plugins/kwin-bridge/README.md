@@ -14,9 +14,10 @@ The full system is two parts:
    (`list_windows`, `get_active_window`, `focus_window`, `move_window`,
    `minimize_window`, `maximize_window`).
 
-This package is **Phase 1 (KWin side) only**. It is inert until the
-`desktop-mcp` daemon owns that D-Bus service — every D-Bus call below is wrapped
-in `try/catch` so a missing peer never floods KWin's log.
+The script is inert until the `desktop-mcp` daemon owns that D-Bus service —
+every D-Bus call below is wrapped in `try/catch` so a missing peer never floods
+KWin's log. The daemon lives in [`desktop-mcp/`](../../desktop-mcp/) at the
+repo root (Rust, stdio MCP server + session D-Bus service).
 
 ## Files
 
@@ -28,7 +29,7 @@ in `try/catch` so a missing peer never floods KWin's log.
 ## Install (post-install, inside a live KDE session)
 
 ```sh
-/usr/local/libexec/install-kwin-bridge.sh
+/usr/libexec/llamora/install-kwin-bridge.sh
 ```
 
 The helper installs the package with `kpackagetool6`, enables the plugin in
@@ -49,4 +50,4 @@ event-driven delivery — see issue #49 for the open design question.
 | Service | `org.fedora.Agentic.KWin` |
 | Path | `/org/fedora/Agentic/KWin` |
 | Interface | `org.fedora.Agentic.KWin` |
-| Methods | `UpdateState(string)`, `PopCommand(callable)` |
+| Methods | `UpdateState(string)` (KWin → daemon state push), `GetCommand() -> string` (daemon → KWin; returns one queued action JSON, `""` when idle, or `__refresh__` to request a fresh state push) |

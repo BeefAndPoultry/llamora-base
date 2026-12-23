@@ -44,13 +44,20 @@ else
         printf '%sEnabled=true\n' "${BRIDGE_ID}" >> "${WINRC_FILE}"
 fi
 
-# 3. Reload KWin so it loads the newly enabled script. Requires a live KWin on
-#    session D-Bus; absent that, tell the user to reconfigure / log in again.
-if command -v qdbus6 >/dev/null 2>&1 && [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    qdbus6 org.kde.KWin /KWin reconfigure
-    echo "KWin reconfigured; ${BRIDGE_ID} should load on next KWin cycle."
-else
+# 3. Reload KWin so it loads the newly enabled script. KWin exposes a no-reply
+#    `reconfigure` method on /KWin that re-reads the config and makes the
+#    scripting engine (re)load enabled scripts. Prefer busctl (always present
+#    with systemd); fall back to qdbus6 where that is all there is.
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     echo "No active KWin session detected — reconfigure KWin (or log in again) to activate ${BRIDGE_ID}." >&2
+elif command -v busctl >/dev/null 2>&1; then
+    busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure
+    echo "KWin reconfigured; ${BRIDGE_ID} should load now."
+elif command -v qdbus6 >/dev/null 2>&1; then
+    qdbus6 org.kde.KWin /KWin reconfigure
+    echo "KWin reconfigured; ${BRIDGE_ID} should load now."
+else
+    echo "Neither busctl nor qdbus6 found — reconfigure KWin (or log in again) to activate ${BRIDGE_ID}." >&2
 fi
 
 echo "install-kwin-bridge: done. Ensure desktop-mcp owns ${DBUS_SERVICE} for the bridge to be useful."
