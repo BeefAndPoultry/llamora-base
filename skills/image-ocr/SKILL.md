@@ -1,6 +1,6 @@
 ---
 name: image-ocr
-description: "Use when extracting text from image files with tesseract OCR (screenshots, photos, scans). Preprocessing, PSM modes, multi-image batch, confidence output."
+description: "Extract text from image files (screenshots, photos, scans) with tesseract OCR, including preprocessing, batching, and confidence output."
 ---
 
 # Image OCR with Tesseract

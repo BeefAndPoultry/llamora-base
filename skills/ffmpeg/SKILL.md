@@ -1,6 +1,6 @@
 ---
 name: ffmpeg
-description: Inspect, convert, trim, concatenate, resize, extract audio, burn subtitles, compress video/audio, and create image slideshows with fades and crossfades using ffmpeg and ffprobe.
+description: Inspect, convert, trim, resize, compress, and process audio/video with ffmpeg/ffprobe, including subtitles and slideshows with fades.
 ---
 
 # FFmpeg & FFprobe Media Processing

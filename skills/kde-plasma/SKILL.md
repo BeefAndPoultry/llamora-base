@@ -1,6 +1,6 @@
 ---
 name: kde-plasma
-description: Read and change KDE Plasma 6 settings, config files, shortcuts, panels, widgets, KWin rules, displays, and desktop services from the terminal on Fedora.
+description: Read and change KDE Plasma settings, config files, shortcuts, panels, widgets, KWin rules, and displays from the terminal.
 ---
 
 # KDE Plasma 6 Administration

@@ -1,6 +1,6 @@
 ---
 name: imagemagick
-description: Inspect, convert, resize, crop, compress, strip metadata, composite, build collages, annotate, and batch-process images using ImageMagick 7 (magick) on Fedora.
+description: Inspect, convert, resize, crop, composite, annotate, and batch-process images with ImageMagick (magick) on Fedora.
 ---
 
 # ImageMagick 7 Image Processing

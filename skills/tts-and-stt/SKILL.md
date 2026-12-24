@@ -1,6 +1,6 @@
 ---
 name: tts-and-stt
-description: Convert speech to text (transcribe audio files or microphone input) and text to speech (generate audio files or speak aloud) using local Linux CLI tools (whisper-cpp, piper-tts, espeak-ng, ffmpeg) on Fedora. Use when the user asks to transcribe audio, record voice notes, read text aloud, or generate spoken audio files.
+description: Convert speech to text or text to speech with local tools (whisper-cpp, piper-tts, espeak-ng, ffmpeg). Use when transcribing audio, recording voice notes, reading text aloud, or generating spoken audio.
 ---
 
 # Linux Speech-to-Text (STT) & Text-to-Speech (TTS)

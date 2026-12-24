@@ -1,6 +1,6 @@
 ---
 name: office-docs
-description: Inspect, edit, and create spreadsheets (.ods, .xlsx, .xls, .csv), word processing documents (.odt, .docx, .doc, .rtf), presentations (.odp, .pptx), and calendar/contact files (.ics, .vcf) using SQLite, Markdown, odfpy, openpyxl, and headless LibreOffice.
+description: Inspect, edit, and create spreadsheets, word processing documents, presentations, and calendar/contact files (.xlsx/.ods, .docx/.odt, .pptx, .ics/.vcf).
 ---
 
 # Office Documents, Spreadsheets & Productivity Files
