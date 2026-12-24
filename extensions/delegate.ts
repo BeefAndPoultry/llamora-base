@@ -175,6 +175,25 @@ function buildPrompt(params: DelegateParams, inherit: boolean): string {
     return inherit ? `${SUBAGENT_CHILD_NOTICE}\n\n${withBlurb}` : withBlurb;
 }
 
+/**
+ * Mutex-style lock serializing delegate runs: only one child may be active at
+ * a time. Parallel children would contend for the same single-slot local model
+ * server (and the parent's KV cache), so concurrent `delegate` calls queue up
+ * instead of overlapping. FIFO ordering via a promise chain; `release` must be
+ * called exactly once (always in a finally).
+ */
+let delegateLockTail: Promise<void> = Promise.resolve();
+
+async function acquireDelegateLock(): Promise<() => void> {
+    const previous = delegateLockTail;
+    let release: () => void = () => {};
+    delegateLockTail = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await previous;
+    return release;
+}
+
 interface RunChildOptions {
     childArgs: string[];
     cwd: string;
@@ -567,6 +586,11 @@ export default function delegateExtension(pi: ExtensionAPI) {
             // hosts) never invoke the component factory, or reject outright —
             // detect that and fall back to a headless run so the delegate
             // still works without the overlay.
+            //
+            // Serialize: only one delegate child at a time. The lock is taken
+            // after the prompt is initialized and before any child is spawned
+            // or any overlay created, and held for the whole run.
+            const releaseLock = await acquireDelegateLock();
             try {
                 let ranWithOverlay = false;
                 let headlessRun = false;
@@ -649,6 +673,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
                     details: { delegateId },
                 };
             } finally {
+                releaseLock();
                 cleanup();
             }
         },
