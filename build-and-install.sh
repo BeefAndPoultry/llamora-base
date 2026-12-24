@@ -25,6 +25,17 @@
 
 set -euo pipefail
 
+# ---- flags -------------------------------------------------------------------
+# CLI flags map onto the NO_DEPS / NO_INSTALL environment variables (either
+# form is accepted). Without this parsing the flags were silently ignored.
+for arg in "$@"; do
+    case "${arg}" in
+        --no-deps)    NO_DEPS=1 ;;
+        --no-install) NO_INSTALL=1 ;;
+        *) echo "error: unknown option: ${arg}" >&2; exit 1 ;;
+    esac
+done
+
 # ---- locate repo + resolve version -----------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"

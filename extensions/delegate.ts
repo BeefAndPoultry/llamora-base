@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 
 interface DelegateParams {
     task: string;
-    delegate_context: boolean;
+    fork?: boolean;
     context?: string;
 }
 
@@ -148,7 +148,7 @@ function writeSessionFile(sessionPath: string, header: object, entries: any[]): 
  * again.
  */
 const SUBAGENT_CHILD_NOTICE =
-    "Note: You are running as a subagent - this session is a child of a parent conversation. " +
+    "Note: You are now running as a subagent - this session is a child of a parent conversation. " +
     "You are not allowed to call the `delegate` tool; any call to it will be rejected. " +
     "Do not delegate to further sub-agents - complete the task directly yourself.";
 
@@ -173,6 +173,25 @@ function buildPrompt(params: DelegateParams, inherit: boolean): string {
     : params.task;
     const withBlurb = `${SUBAGENT_BLURB}\n\n${body}`;
     return inherit ? `${SUBAGENT_CHILD_NOTICE}\n\n${withBlurb}` : withBlurb;
+}
+
+/**
+ * Mutex-style lock serializing delegate runs: only one child may be active at
+ * a time. Parallel children would contend for the same single-slot local model
+ * server (and the parent's KV cache), so concurrent `delegate` calls queue up
+ * instead of overlapping. FIFO ordering via a promise chain; `release` must be
+ * called exactly once (always in a finally).
+ */
+let delegateLockTail: Promise<void> = Promise.resolve();
+
+async function acquireDelegateLock(): Promise<() => void> {
+    const previous = delegateLockTail;
+    let release: () => void = () => {};
+    delegateLockTail = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await previous;
+    return release;
 }
 
 interface RunChildOptions {
@@ -337,6 +356,28 @@ function renderDelegateOverlay(opts: {
     return { lines: [...titleLines, ...visibleLines, ...footerLines], maxScroll };
 }
 
+/**
+ * Polls until the overlay component factory reports it started, the frontend's
+ * custom() promise settles, or the grace window expires. Frontends that cannot
+ * host custom components/overlays never invoke the factory (pi's RPC mode,
+ * for instance, resolves custom() with undefined and ignores it), so this
+ * keeps the delegate from waiting forever — the caller then falls back to a
+ * headless run.
+ */
+async function waitForOverlayStart(
+    isStarted: () => boolean,
+    isSettled: () => boolean,
+    graceMs = 250
+): Promise<boolean> {
+    const deadline = Date.now() + graceMs;
+    while (Date.now() < deadline) {
+        if (isStarted()) return true;
+        if (isSettled()) return false;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return isStarted();
+}
+
 interface DelegateOverlayDeps {
     tui: any;
     theme: any;
@@ -357,6 +398,16 @@ interface DelegateOverlayDeps {
  */
 function createDelegateOverlay(deps: DelegateOverlayDeps) {
     const { tui, theme, done, task, inheritContext, childArgs, cwd, childEnv, signal, onUpdate } = deps;
+    // Some frontends hand out a partial tui object; a rendering hiccup must
+    // never take down child-process event handling. Progress still flows to
+    // the caller through onUpdate.
+    const requestRender = () => {
+        try {
+            tui?.requestRender?.();
+        } catch {
+            // Rendering unavailable in this frontend; ignore.
+        }
+    };
     const logs: string[] = [`Task: ${task}`];
     let liveText = "";
     let finished = false;
@@ -377,11 +428,11 @@ function createDelegateOverlay(deps: DelegateOverlayDeps) {
         onLog: (line) => {
             logs.push(line);
             liveText = "";
-            tui.requestRender();
+            requestRender();
         },
         onStreamText: (delta) => {
             liveText += delta;
-            tui.requestRender();
+            requestRender();
         },
         onUpdate,
     })
@@ -410,23 +461,23 @@ function createDelegateOverlay(deps: DelegateOverlayDeps) {
             // Scroll up (Up / k), scroll down toward the bottom (Down / j)
             if (data === "\x1b[A" || data === "k") {
                 scrollOffset = Math.min(lastMaxScroll, scrollOffset + 3);
-                tui.requestRender();
+                requestRender();
             } else if (data === "\x1b[B" || data === "j") {
                 scrollOffset = Math.max(0, scrollOffset - 3);
-                tui.requestRender();
+                requestRender();
             }
             // PageUp / PageDown
             else if (data === "\x1b[5~") {
                 scrollOffset = Math.min(lastMaxScroll, scrollOffset + 12);
-                tui.requestRender();
+                requestRender();
             } else if (data === "\x1b[6~") {
                 scrollOffset = Math.max(0, scrollOffset - 12);
-                tui.requestRender();
+                requestRender();
             }
             // End / G: jump back to the live bottom tail
             else if (data === "\x1b[F" || data === "\x1b[4~" || data === "G") {
                 scrollOffset = 0;
-                tui.requestRender();
+                requestRender();
             }
         },
     };
@@ -452,18 +503,18 @@ export default function delegateExtension(pi: ExtensionAPI) {
         name: "delegate",
         label: "Delegate Task",
         description:
-        "Delegate a focused task to a child agent (subagent) that runs hands-free, then return its final response.",
+        "Delegate a focused task to a child agent (subagent) that runs hands-free, then return its final response. Prefer delegating self-contained work to keep the main context lean.",
         parameters: Type.Object({
             task: Type.String({
                 description: "Clear instructions for what the delegated agent should accomplish and report back.",
             }),
-            // delegate_context temporarily disabled: delegates always start with a fresh,
-            // empty context. To re-enable, uncomment this param and restore
-            // `const inheritContext = params.delegate_context;` in execute().
-            // delegate_context: Type.Boolean({
-            //     description:
-            //         "True to pass the current conversation branch to the child; false to start with a fresh, empty context.",
-            // }),
+            fork: Type.Optional(
+                Type.Boolean({
+                    default: false,
+                    description:
+                        "True to fork the current conversation branch to the child; false (default) to start with a fresh, empty context.",
+                })
+            ),
             context: Type.Optional(
                 Type.String({
                     description: "Optional extra constraints, file paths, or focus notes for the delegate.",
@@ -486,9 +537,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
             }
 
             // 1. Snapshot the active branch into a temporary JSONL session file
-            // delegate_context temporarily disabled — always start with a fresh, empty
-            // context (see the note on the schema param above).
-            const inheritContext = false;
+            const inheritContext = params.fork ?? false;
             const delegateId = randomUUID();
             const tmpSessionPath = join(tmpdir(), `pi-delegate-${delegateId}.jsonl`);
 
@@ -532,33 +581,81 @@ export default function delegateExtension(pi: ExtensionAPI) {
                 }
             };
 
-            // 2. Run child process and render live progress in a TUI overlay (or headless fallback)
+            // 2. Run child process and render live progress in a TUI overlay.
+            // Frontends that cannot host the overlay (RPC-based UIs, minimal
+            // hosts) never invoke the component factory, or reject outright —
+            // detect that and fall back to a headless run so the delegate
+            // still works without the overlay.
+            //
+            // Serialize: only one delegate child at a time. The lock is taken
+            // after the prompt is initialized and before any child is spawned
+            // or any overlay created, and held for the whole run.
+            const releaseLock = await acquireDelegateLock();
             try {
+                let ranWithOverlay = false;
+                let headlessRun = false;
+
                 if (ctx.hasUI) {
-                    await ctx.ui.custom<void>(
-                        (tui, theme, _kb, done) =>
-                            createDelegateOverlay({
-                                tui,
-                                theme,
-                                done,
-                                task: params.task,
-                                inheritContext,
-                                childArgs,
-                                cwd: childCwd,
-                                childEnv,
-                                signal,
-                                onUpdate,
-                            }),
-                        {
-                            overlay: true,
-                            overlayOptions: {
-                                anchor: "center",
-                                width: "85%",
-                                maxHeight: "80%",
+                    let overlayStarted = false;
+                    let overlaySettled = false;
+
+                    const overlayPromise = ctx.ui
+                        .custom<void>(
+                            (tui, theme, _kb, done) => {
+                                if (headlessRun) {
+                                    // The headless fallback already launched the
+                                    // child; don't start a second one.
+                                    done();
+                                    return {
+                                        render: () => [],
+                                        invalidate: () => {},
+                                        handleInput: () => {},
+                                    };
+                                }
+                                overlayStarted = true;
+                                return createDelegateOverlay({
+                                    tui,
+                                    theme,
+                                    done,
+                                    task: params.task,
+                                    inheritContext,
+                                    childArgs,
+                                    cwd: childCwd,
+                                    childEnv,
+                                    signal,
+                                    onUpdate,
+                                });
                             },
-                        }
+                            {
+                                overlay: true,
+                                overlayOptions: {
+                                    anchor: "center",
+                                    width: "85%",
+                                    maxHeight: "80%",
+                                },
+                            }
+                        )
+                        .then(() => {
+                            overlaySettled = true;
+                        })
+                        .catch(() => {
+                            // Overlay creation failed; the fallback below runs
+                            // the child headlessly instead.
+                            overlaySettled = true;
+                        });
+
+                    const started = await waitForOverlayStart(
+                        () => overlayStarted,
+                        () => overlaySettled
                     );
-                } else {
+                    if (started) {
+                        ranWithOverlay = true;
+                        await overlayPromise;
+                    }
+                }
+
+                if (!ranWithOverlay) {
+                    headlessRun = true;
                     await runChildProcess({
                         childArgs,
                         cwd: childCwd,
@@ -576,6 +673,7 @@ export default function delegateExtension(pi: ExtensionAPI) {
                     details: { delegateId },
                 };
             } finally {
+                releaseLock();
                 cleanup();
             }
         },

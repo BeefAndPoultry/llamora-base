@@ -6,7 +6,11 @@ description = "MCP daemon bridging MCP clients to KWin window state via session 
 license = "MIT"
 
 [dependencies]
-zbus = "5"
+# `tokio` feature is required: without it zbus falls back to its async-io
+# backend and runs D-Bus method handlers on its own driver thread, where
+# tokio::task::spawn_blocking (used by CallTool) panics with "no reactor
+# running". With it, zbus joins the ambient tokio runtime.
+zbus = { version = "5", features = ["tokio"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "io-std", "io-util"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

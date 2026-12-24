@@ -15,6 +15,13 @@
 //     window event).
 //
 // stdout is reserved for JSON-RPC; all logging goes to stderr.
+//
+// Modes (selected by argv):
+//   desktop-mcp                  stdio MCP server (default; D-Bus + JSON-RPC)
+//   desktop-mcp --daemon         D-Bus service only, no stdio — for running
+//                                in the background / as a service
+//   desktop-mcp <command> ...    CLI: thin session-D-Bus client of a running
+//                                daemon (list-windows, focus, screenshot, ...)
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -131,6 +138,32 @@ impl KWinBridge {
             None => String::new(),
         }
     }
+
+    /// Twin of the MCP `tools/call` path, for local/CLI clients: invoke any
+    /// tool by name with a JSON arguments object; returns the same
+    /// `{ok, ...}` JSON. zbus runs each method call in its own task, and the
+    /// tool itself runs on the blocking pool, so a slow call (screenshot_window
+    /// waits up to ~2.5 s) never holds up the KWin script's 100 ms GetCommand
+    /// polling on this connection.
+    async fn call_tool(&self, name: &str, args: &str) -> String {
+        let state = Arc::clone(&self.state);
+        let name = name.to_string();
+        let parsed: Value = match serde_json::from_str(args) {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({"ok": false, "detail": format!("CallTool: arguments must be a JSON object: {e}")}).to_string()
+            }
+        };
+        if !parsed.is_object() {
+            return json!({"ok": false, "detail": "CallTool: arguments must be a JSON object"}).to_string();
+        }
+        let out = tokio::task::spawn_blocking(move || call_tool(&state, &name, &parsed))
+            .await
+            .unwrap_or_else(|e| {
+                json!({"ok": false, "detail": format!("internal task failure: {e}")})
+            });
+        out.to_string()
+    }
 }
 
 async fn run_dbus(state: Shared) -> zbus::Result<()> {
@@ -146,6 +179,17 @@ async fn run_dbus(state: Shared) -> zbus::Result<()> {
     loop {
         tokio::time::sleep(Duration::from_secs(3600)).await;
     }
+}
+
+/// Session-D-Bus client proxy used by CLI mode to invoke tools on a running
+/// daemon (`CallTool` is the D-Bus twin of the MCP `tools/call`).
+#[zbus::proxy(
+    interface = "org.fedora.Agentic.KWin",
+    default_service = "org.fedora.Agentic.KWin",
+    default_path = "/org/fedora/Agentic/KWin"
+)]
+trait BridgeClient {
+    async fn call_tool(&self, name: &str, args: &str) -> zbus::Result<String>;
 }
 
 // ---------------------------------------------------------------------------
@@ -538,11 +582,384 @@ async fn mcp_loop(state: Shared) {
 }
 
 // ---------------------------------------------------------------------------
+// CLI mode — thin session-D-Bus client of a running daemon (no MCP, no
+// direct KWin access: everything goes through the daemon's CallTool method)
+// ---------------------------------------------------------------------------
+
+const CLI_USAGE: &str = "\
+desktop-mcp — Llamora window-control daemon, MCP server, and CLI (issue #49)
+
+Modes:
+  desktop-mcp                 Run as a stdio MCP server (default). Requires a
+                              session D-Bus; also serves org.fedora.Agentic.KWin.
+  desktop-mcp --daemon        Run only the D-Bus service (no stdio), e.g. for
+                              background/service use. Exits if the name is taken.
+  desktop-mcp <command> ...   CLI mode: control windows via a running daemon.
+                              The daemon must already be running (as --daemon or
+                              as an MCP server); start one with:
+                                desktop-mcp --daemon &
+
+Commands (CLI mode):
+  list-windows, ls            List all windows; the active one is marked '*'.
+  active, get-active          Show the active/focused window.
+  focus <window_id>           Focus/raise a window.
+  move <window_id> <x> <y>    Move a window to screen coordinates.
+  minimize <window_id>        Minimize a window.
+  maximize <window_id>        Maximize a window.
+  screenshot <window_id>      Capture a window to PNG (focuses it first).
+
+Screenshot options:
+  --path <file>               Output .png path
+                              (default: /tmp/llamora-screenshots/<app>-<ts>.png)
+  --no-decorations            Exclude window decorations from the capture.
+  --no-shadow                 Exclude the window drop shadow.
+  --delay-ms <n>              Delay before capturing, in milliseconds.
+
+Global options:
+  --json                      Print the raw JSON result instead of formatting.
+  -h, --help                  Show this help and exit.
+  -V, --version               Show version and exit.
+
+Window ids are the \"pid-internalId\" strings printed by `list-windows`
+(e.g. 53369-{21a616bf-...}). Exit codes: 0 ok, 1 tool failure, 2 usage or
+daemon unreachable.
+";
+
+enum CliCmd {
+    ListWindows,
+    Active,
+    Focus { id: String },
+    Move { id: String, x: i64, y: i64 },
+    Minimize { id: String },
+    Maximize { id: String },
+    Screenshot {
+        id: String,
+        path: Option<String>,
+        decorations: Option<bool>,
+        shadow: Option<bool>,
+        delay_ms: Option<u64>,
+    },
+}
+
+/// Parse CLI argv into a command. `--json` is accepted anywhere; anything
+/// else starting with `-` is a usage error. Err(msg) for usage problems.
+fn parse_cli(args: &[String]) -> Result<(CliCmd, bool), String> {
+    let mut json_out = false;
+    let mut pos: Vec<String> = Vec::new();
+    for a in args {
+        match a.as_str() {
+            "--json" => json_out = true,
+            // A `-` flag before the command must be a known global one; once
+            // the command is seen, `-` args belong to the subcommand (e.g.
+            // `screenshot <id> --path …`) and are pushed for per-command parsing.
+            other if other.starts_with('-') && pos.is_empty() => {
+                return Err(format!("unknown option '{other}'"));
+            }
+            _ => pos.push(a.clone()),
+        }
+    }
+    if pos.is_empty() {
+        return Err("no command given".into());
+    }
+    let cmd_name = pos.remove(0);
+    let cmd = match cmd_name.as_str() {
+        "list-windows" | "ls" => {
+            expect_end(&pos)?;
+            CliCmd::ListWindows
+        }
+        "active" | "get-active" => {
+            expect_end(&pos)?;
+            CliCmd::Active
+        }
+        "focus" => CliCmd::Focus { id: one_id(&pos)? },
+        "minimize" => CliCmd::Minimize { id: one_id(&pos)? },
+        "maximize" => CliCmd::Maximize { id: one_id(&pos)? },
+        "move" => {
+            if pos.len() != 3 {
+                return Err("usage: desktop-mcp move <window_id> <x> <y>".into());
+            }
+            let x = pos[1]
+                .parse::<i64>()
+                .map_err(|_| format!("x must be an integer, got '{}'", pos[1]))?;
+            let y = pos[2]
+                .parse::<i64>()
+                .map_err(|_| format!("y must be an integer, got '{}'", pos[2]))?;
+            CliCmd::Move { id: pos[0].clone(), x, y }
+        }
+        "screenshot" => {
+            if pos.is_empty() {
+                return Err(
+                    "usage: desktop-mcp screenshot <window_id> [--path <file>] \\
+                     [--no-decorations] [--no-shadow] [--delay-ms <n>]"
+                        .into(),
+                );
+            }
+            let id = pos.remove(0);
+            let mut path = None;
+            let mut decorations = None;
+            let mut shadow = None;
+            let mut delay_ms = None;
+            let mut i = 0;
+            while i < pos.len() {
+                match pos[i].as_str() {
+                    "--path" => {
+                        i += 1;
+                        if i >= pos.len() {
+                            return Err("--path needs a value".into());
+                        }
+                        path = Some(pos[i].clone());
+                    }
+                    "--no-decorations" => decorations = Some(false),
+                    "--no-shadow" => shadow = Some(false),
+                    "--delay-ms" => {
+                        i += 1;
+                        if i >= pos.len() {
+                            return Err("--delay-ms needs a value".into());
+                        }
+                        delay_ms = Some(
+                            pos[i]
+                                .parse::<u64>()
+                                .map_err(|_| {
+                                    format!("--delay-ms must be an integer, got '{}'", pos[i])
+                                })?,
+                        );
+                    }
+                    other => return Err(format!("unknown screenshot option '{other}'")),
+                }
+                i += 1;
+            }
+            CliCmd::Screenshot { id, path, decorations, shadow, delay_ms }
+        }
+        other => return Err(format!("unknown command '{other}'")),
+    };
+    Ok((cmd, json_out))
+}
+
+fn expect_end(pos: &[String]) -> Result<(), String> {
+    if pos.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("unexpected extra argument '{}'", pos[0]))
+    }
+}
+
+fn one_id(pos: &[String]) -> Result<String, String> {
+    if pos.len() != 1 {
+        return Err("expected exactly one <window_id> argument".into());
+    }
+    Ok(pos[0].clone())
+}
+
+/// Map a CLI command to (tool name, JSON arguments).
+fn cmd_to_call(cmd: &CliCmd) -> (&'static str, Value) {
+    match cmd {
+        CliCmd::ListWindows => ("list_windows", json!({})),
+        CliCmd::Active => ("get_active_window", json!({})),
+        CliCmd::Focus { id } => ("focus_window", json!({"window_id": id})),
+        CliCmd::Minimize { id } => ("minimize_window", json!({"window_id": id})),
+        CliCmd::Maximize { id } => ("maximize_window", json!({"window_id": id})),
+        CliCmd::Move { id, x, y } => {
+            ("move_window", json!({"window_id": id, "x": x, "y": y}))
+        }
+        CliCmd::Screenshot { id, path, decorations, shadow, delay_ms } => (
+            "screenshot_window",
+            json!({
+                "window_id": id,
+                "path": path,
+                "decorations": decorations,
+                "shadow": shadow,
+                "delay_ms": delay_ms,
+            }),
+        ),
+    }
+}
+
+async fn cli_run(cmd: CliCmd, json_out: bool) -> i32 {
+    let (tool, args) = cmd_to_call(&cmd);
+    let args_str = args.to_string();
+
+    let conn = match zbus::Connection::session().await {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!(
+                "desktop-mcp: cannot reach the daemon on session D-Bus ({e}).\n\
+                 Start one first:  desktop-mcp --daemon &"
+            );
+            return 2;
+        }
+    };
+    let proxy = match BridgeClientProxy::new(&conn).await {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("desktop-mcp: failed to create the D-Bus proxy: {e}");
+            return 2;
+        }
+    };
+
+    // The daemon may have just started (or restarted): GetCommand returns
+    // __refresh__ until KWin pushes state, and tools report "no state
+    // received" until then. Retry briefly so the CLI behaves like one
+    // blocking call instead of failing on a race with KWin's first push.
+    let mut result = Value::Null;
+    for attempt in 0..12 {
+        match proxy.call_tool(tool, &args_str).await {
+            Ok(s) => result = serde_json::from_str(&s).unwrap_or_else(|_| json!({"ok": false, "detail": s})),
+            Err(e) => {
+                eprintln!("desktop-mcp: CallTool failed: {e}");
+                return 2;
+            }
+        }
+        let no_state = result.get("detail").and_then(Value::as_str).unwrap_or("")
+            .contains("no state received");
+        if !no_state || attempt == 11 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+
+    if result.get("ok").and_then(Value::as_bool) == Some(true) {
+        if json_out {
+            println!("{}", serde_json::to_string_pretty(&result).unwrap());
+            return 0;
+        }
+        match &cmd {
+            CliCmd::ListWindows => print!("{}", format_windows(&result)),
+            CliCmd::Active => print!("{}", format_active(&result)),
+            CliCmd::Screenshot { .. } => {
+                // First line is the output path, so `$(desktop-mcp screenshot ...)` works.
+                println!("{}", result["path"].as_str().unwrap_or("?"));
+            }
+            _ => println!("{}", format_action(&result)),
+        }
+        0
+    } else {
+        eprintln!(
+            "error: {}",
+            result
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown tool failure")
+        );
+        1
+    }
+}
+
+fn fmt_geometry(w: &Value) -> String {
+    let g = &w["geometry"];
+    format!(
+        "{}x{}+{}+{}",
+        g["width"].as_i64().unwrap_or(0),
+        g["height"].as_i64().unwrap_or(0),
+        g["x"].as_i64().unwrap_or(0),
+        g["y"].as_i64().unwrap_or(0)
+    )
+}
+
+fn format_windows(v: &Value) -> String {
+    let Some(windows) = v.get("windows").and_then(Value::as_array) else {
+        return "no window list in daemon response\n".to_string();
+    };
+    if windows.is_empty() {
+        return "no windows visible to KWin\n".to_string();
+    }
+    let active_id = v
+        .get("active")
+        .and_then(|a| a.get("id"))
+        .and_then(Value::as_str);
+    let mut out = String::new();
+    for w in windows {
+        let id = w["id"].as_str().unwrap_or("?");
+        let mark = if Some(id) == active_id { '*' } else { ' ' };
+        out.push_str(&format!(
+            "{mark} {id}  d{}  {}  {}  {}\n",
+            w["desktop"].as_i64().unwrap_or(0),
+            w["app_id"].as_str().unwrap_or(""),
+            fmt_geometry(w),
+            w["title"].as_str().unwrap_or("")
+        ));
+    }
+    out.push_str(&format!("({} window(s); '*' = active)\n", windows.len()));
+    out
+}
+
+fn format_active(v: &Value) -> String {
+    match v.get("active").filter(|a| !a.is_null()) {
+        Some(a) => {
+            let mut out = String::new();
+            out.push_str(&format!("id:       {}\n", a["id"].as_str().unwrap_or("?")));
+            out.push_str(&format!("title:    {}\n", a["title"].as_str().unwrap_or("")));
+            out.push_str(&format!("app_id:   {}\n", a["app_id"].as_str().unwrap_or("")));
+            out.push_str(&format!("desktop:  {}\n", a["desktop"].as_i64().unwrap_or(0)));
+            out.push_str(&format!("geometry: {}\n", fmt_geometry(a)));
+            out
+        }
+        None => "no active window reported\n".to_string(),
+    }
+}
+
+fn format_action(v: &Value) -> String {
+    let ok = v.get("ok").and_then(Value::as_bool) == Some(true);
+    let detail = v.get("detail").and_then(Value::as_str).unwrap_or("");
+    format!("{} {detail}\n", if ok { "ok:" } else { "failed:" })
+}
+
+// ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
-#[tokio::main]
+// Multi-thread runtime: the D-Bus `CallTool` handler awaits a blocking-pool
+// task (tool dispatch uses std::thread::sleep), and a current-thread runtime
+// never resumes that await, so CallTool would hang. With worker threads the
+// blocking await completes and KWin's GetCommand polling is never blocked.
+#[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    match args.first().map(String::as_str) {
+        Some("-h") | Some("--help") => {
+            print!("{CLI_USAGE}");
+            std::process::exit(0);
+        }
+        Some("-V") | Some("--version") => {
+            println!("desktop-mcp {}", env!("CARGO_PKG_VERSION"));
+            std::process::exit(0);
+        }
+        Some("--daemon") | Some("-d") => {
+            let state: Shared = Arc::new(Mutex::new(BridgeState::default()));
+            if let Err(e) = run_dbus(state).await {
+                eprintln!("desktop-mcp: cannot start the D-Bus service: {e}");
+                eprintln!("hint: another desktop-mcp may already own {DBUS_SERVICE} (check: busctl --user list | grep KWin)");
+                std::process::exit(1);
+            }
+            // run_dbus only returns if the bus connection dies.
+            std::process::exit(0);
+        }
+        Some(flag) if flag.starts_with('-') => {
+            eprintln!("desktop-mcp: unknown option '{flag}'\n\nrun `desktop-mcp --help` for usage.");
+            std::process::exit(2);
+        }
+        _ => {}
+    }
+
+    if args.is_empty() {
+        // Default: stdio MCP server plus the D-Bus bridge service.
+        mcp_server().await;
+        return;
+    }
+
+    // CLI mode.
+    let (cmd, json_out) = match parse_cli(&args) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("desktop-mcp: {e}\n\nrun `desktop-mcp --help` for usage.");
+            std::process::exit(2);
+        }
+    };
+    std::process::exit(cli_run(cmd, json_out).await);
+}
+
+/// Default mode: stdio MCP server plus the D-Bus bridge service.
+async fn mcp_server() {
     let state: Shared = Arc::new(Mutex::new(BridgeState::default()));
 
     let dbus_state = Arc::clone(&state);

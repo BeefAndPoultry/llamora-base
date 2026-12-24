@@ -1,6 +1,6 @@
 ---
 name: pdf-utilities
-description: Inspect, extract text and images, OCR scanned pages, rasterize pages, merge, split, rotate, linearize, decrypt, and inspect metadata of PDF files using Poppler (pdfinfo, pdftotext, pdftoppm, pdfimages), qpdf, OCRmyPDF, and Tesseract on Fedora.
+description: Inspect, extract, OCR, rasterize, merge, split, rotate, decrypt, and inspect metadata of PDF files with Poppler, qpdf, and OCRmyPDF.
 ---
 
 # PDF Utilities (Poppler, qpdf & OCRmyPDF)

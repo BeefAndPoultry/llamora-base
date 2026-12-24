@@ -16,7 +16,7 @@ is picked up):
 
 * the API key comes from ``/etc/llama-cpp/apikey`` (generated at first boot);
 * the host/port come from ``/etc/sysconfig/llama-server``;
-* the model id and context size come from ``/var/lib/llama-cpp/models.ini``,
+* the model id and context size come from ``/var/lib/llamora/models.ini``,
   the per-hardware preset written by ``llama-cpp-populate-models.py``.
 
 It is deliberately defensive: any missing source file, missing pi install, or
@@ -43,7 +43,7 @@ PORT_DEFAULT = 9931
 
 API_KEY_PATH = "/etc/llama-cpp/apikey"
 SERVICES_CONFIG_PATH = "/etc/sysconfig/llama-server"
-MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
+MODELS_INI_PATH = "/var/lib/llamora/models.ini"
 
 # Templates shipped alongside the package; the RPM installs them to
 # /etc/skel/.pi/agent/ (the skeleton home). pi-config-sync.py reads them from
@@ -167,6 +167,21 @@ def write_config(path, data):
     return True
 
 
+def compaction_tokens(context_window):
+    """Return (reserve_tokens, keep_recent_tokens) scaled to the context window.
+
+    The pi defaults (reserveTokens=keepRecentTokens=16384) are tuned for large
+    context windows; on models with a small window they eat too much of the
+    usable context. 16384 is exactly a quarter of the 65536-window default, so
+    we scale proportionally (ctx // 4) for windows below that, capped at 16384
+    and floored at 256 so tiny windows still leave room for a compaction round
+    without exceeding the window itself. For context_window >= 65536 the
+    values are unchanged (16384).
+    """
+    scaled = max(256, min(16384, context_window // 4))
+    return scaled, scaled
+
+
 def build_configs(ctx):
     base = f"http://{ctx['host']}:{ctx['port']}"
     #model_id = DEFAULT_MODEL_ID
@@ -190,6 +205,8 @@ def build_configs(ctx):
     # Catalog: providers is keyed by provider id (an object, not a list), and
     # each provider's models is a list of model objects. Only the model id,
     # display name and the live context window matter here; pi fills the rest.
+    reserve_tokens, keep_recent_tokens = compaction_tokens(context_window)
+
     modalities = ["text"] if model_id in ("lfm3-1.7b", "minicpm5-15b") else ["text", "image"] # TODO: smarter detection, why doesn't pi do this itself when it fills in models-store.json?
     models = {
         "providers": {
@@ -215,7 +232,7 @@ def build_configs(ctx):
         "lastChangelogVersion": "1.9.1",
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
-        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+skill_manage", "+delegate"],
+        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+delegate"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
         "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
@@ -226,14 +243,14 @@ def build_configs(ctx):
         },
         "compaction": {
             "enabled": True,
-            "reserveTokens": 16384,
-            "keepRecentTokens": 16384, # default is 20,000 but that compacted too often, except we're using pi-tuck now
+            "reserveTokens": reserve_tokens,
+            "keepRecentTokens": keep_recent_tokens, # default is 20,000 but that compacted too often, except we're using pi-tuck now
         },
         "radiusIntroShown": True, # hide the advertisement
         "packages": [
             "npm:pi-tuck",
             "npm:@narumitw/pi-caffeinate",
-            "npm:@bacnh85/pi-selfskills",
+            #"npm:@bacnh85/pi-selfskills",
         ],
     }
 

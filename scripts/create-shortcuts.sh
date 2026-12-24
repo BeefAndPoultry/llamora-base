@@ -232,4 +232,16 @@ Terminal=true
 TerminalOptions=\s--noclose
 Categories=System;Utility;'
 
+# Delete cached models no longer referenced by the active preset (default is a
+# dry run; the shortcut passes --apply so the terminal shows what is deleted).
+write_desktop "${DEST}/cleanup-cached-models.desktop" "${EXEC_MODE}" '[Desktop Entry]
+Type=Application
+Name=Clean Up Cached Models
+Comment=Delete cached LLM models that are no longer in use
+Icon=user-trash
+Exec=python3 /usr/libexec/llamora/cleanup-models.py --apply
+Terminal=true
+TerminalOptions=\s--noclose
+Categories=System;Utility;'
+
 echo "create-shortcuts: wrote shortcuts to ${DEST}"

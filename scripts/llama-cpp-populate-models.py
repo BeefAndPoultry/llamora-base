@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Pick a model preset from this machine's specs and write models.ini.
 
-The output path is /var/lib/llama-cpp/models.ini, inside the llama.cpp
-StateDirectory. That matters because the systemd service runs as a DynamicUser
-(no root), so we cannot write into /etc here -- only inside the user-owned
-StateDirectory.
+The output path is /var/lib/llamora/models.ini, a plain root-owned,
+world-readable location. The script runs as root from the llama-server unit's
+ExecStartPre (+ prefix) before the server (a DynamicUser) starts.
 
 VRAM is read from "dedicated video memory" via `glxinfo`. If that
 string is unavailable the script tries `nvidia-smi`, then AMD/Intel sysfs, and
@@ -17,7 +16,7 @@ import shutil
 import subprocess
 import sys
 
-MODELS_INI = "/var/lib/llama-cpp/models.ini"
+MODELS_INI = "/var/lib/llamora/models.ini"
 # llama.cpp HF cache root (matches the llama-server service's HF cache path)
 HF_CACHE = "/var/cache/llama-server/huggingface/hub"
 USER_MODELS_GLOB = "/home/*/.llama-cpp/models.ini"
