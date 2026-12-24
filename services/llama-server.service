@@ -7,7 +7,6 @@ ConditionFileIsExecutable=/usr/bin/llama-server
 [Service]
 Type=simple
 DynamicUser=yes
-StateDirectory=llama-cpp
 SupplementaryGroups=render video
 PrivateDevices=no
 CacheDirectory=llama-server

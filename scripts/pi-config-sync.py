@@ -16,7 +16,7 @@ is picked up):
 
 * the API key comes from ``/etc/llama-cpp/apikey`` (generated at first boot);
 * the host/port come from ``/etc/sysconfig/llama-server``;
-* the model id and context size come from ``/var/lib/llama-cpp/models.ini``,
+* the model id and context size come from ``/var/lib/llamora/models.ini``,
   the per-hardware preset written by ``llama-cpp-populate-models.py``.
 
 It is deliberately defensive: any missing source file, missing pi install, or
@@ -43,7 +43,7 @@ PORT_DEFAULT = 9931
 
 API_KEY_PATH = "/etc/llama-cpp/apikey"
 SERVICES_CONFIG_PATH = "/etc/sysconfig/llama-server"
-MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
+MODELS_INI_PATH = "/var/lib/llamora/models.ini"
 
 # Templates shipped alongside the package; the RPM installs them to
 # /etc/skel/.pi/agent/ (the skeleton home). pi-config-sync.py reads them from
@@ -215,7 +215,7 @@ def build_configs(ctx):
         "lastChangelogVersion": "1.9.1",
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
-        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+skill_manage", "+delegate"],
+        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+delegate"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
         "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
@@ -233,7 +233,7 @@ def build_configs(ctx):
         "packages": [
             "npm:pi-tuck",
             "npm:@narumitw/pi-caffeinate",
-            "npm:@bacnh85/pi-selfskills",
+            #"npm:@bacnh85/pi-selfskills",
         ],
     }
 

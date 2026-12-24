@@ -205,8 +205,8 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/services/llama-server \
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi.desktop \
     %{buildroot}%{_datadir}/kio/servicemenus/pi.desktop
 # Profile.d environment script for the agentic layer (installed by llamora-base)
-install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
-    %{buildroot}%{_sysconfdir}/profile.d/agentic.sh
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/llamora-on-login.sh \
+    %{buildroot}%{_sysconfdir}/profile.d/llamora-on-login.sh
 # pi-config-sync autostart entry; runs at KDE session login (installed by llamora-base)
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
     %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
@@ -273,7 +273,7 @@ fi
 %{_sysconfdir}/systemd/system/llama-server.service
 %{_sysconfdir}/sysconfig/llama-server
 %{_datadir}/kio/servicemenus/pi.desktop
-%{_sysconfdir}/profile.d/agentic.sh
+%{_sysconfdir}/profile.d/llamora-on-login.sh
 %{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
 %{_datadir}/plasma/shells/org.kde.plasma.desktop/contents/updates/llamora-add-pi-widget.js
 %{_datadir}/kwin-scripts/kwin-bridge/README.md

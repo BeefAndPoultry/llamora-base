@@ -34,9 +34,8 @@ gets the complete desktop, while the ISO itself stays small.
 ```text
 ├── llamora-base.spec          # The RPM spec (name, Requires, %install, %post, %files)
 ├── data/                      # Static files installed by the RPM
-│   ├── agentic.sh             # -> /etc/profile.d/agentic.sh (LLAMA_BASE_URL, LLAMA_API_KEY, ctx size)
+│   ├── llamora-on-login.sh    # -> /etc/profile.d/llamora-on-login.sh (LLAMA_* env + per-login pi-config-sync)
 │   ├── pi.desktop             # -> /usr/share/kio/servicemenus/pi.desktop ("Open Pi Agent Here")
-│   ├── pi-config-sync.desktop # -> /etc/xdg/autostart/pi-config-sync.desktop (per-login re-sync)
 │   └── models-override.conf   # -> /etc/llamora/models-override.conf (%config(noreplace), the live
                                 #    file) AND /etc/llamora/models-override.default.conf (template
                                 #    used to seed the live file only if it is missing)
@@ -194,7 +193,7 @@ things still worth remembering by hand:
 
 `services/llama-server.service` (installed to `/etc/systemd/system/`):
 
-- `DynamicUser=yes`, `StateDirectory=llama-cpp`, `CacheDirectory=llama-server`
+- `DynamicUser=yes`, `CacheDirectory=llama-server`
   (with `XDG_CACHE_HOME`), `ConfigurationDirectory=llama-cpp`,
   `SupplementaryGroups=render video`, `PrivateDevices=no`.
 - `Nice=19` so the server never starves the desktop.
@@ -212,7 +211,7 @@ things still worth remembering by hand:
 ```ini
 LLAMA_HOST="127.0.0.1"
 LLAMA_PORT="9931"
-LLAMA_PRESET="/var/lib/llama-cpp/models.ini"
+LLAMA_PRESET="/var/lib/llamora/models.ini"
 LLAMA_ARGS="--metrics --slots --models-max 1"
 ```
 
@@ -222,7 +221,7 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
 
 ### Launcher — `llama-cpp-launcher.sh`
 
-- Refuses to start if `/var/lib/llama-cpp/models.ini` is missing or empty.
+- Refuses to start if `/var/lib/llamora/models.ini` is missing or empty.
 - Ensures `LLAMA_CACHE` exists when set.
 - Appends `--api-key-file /etc/llama-cpp/apikey` when the key file exists.
 - `exec`s `/usr/bin/llama-server --models-preset $LLAMA_PRESET --host
@@ -234,7 +233,7 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
 - Detects RAM (`/proc/meminfo`), free space, and VRAM (`eglinfo` "Total
   available memory" heuristic, `nvidia-smi`, sysfs) to pick a **model tier**
   from a registry (e.g. tiel-35b IQ4_XS/IQ3_XXS, MiniCPM5-15B, lfm3-1.7b).
-- Writes `/var/lib/llama-cpp/models.ini` (the preset llama-server loads);
+- Writes `/var/lib/llamora/models.ini` (the preset llama-server loads);
   skips the write when the chosen tier is already cached or space is short.
 - Best-effort `chattr +C -c` on the model cache dir (`/var/cache/private/llama-server`)
   on every run: on btrfs the NoCoW flag is inherited by newly downloaded model
@@ -254,7 +253,7 @@ root — it chowns the result to the home owner):
 - `~/.pi/agent/auth.json` — API key (`/etc/llama-cpp/apikey`) + base URL from
   `LLAMA_HOST`/`LLAMA_PORT` in `/etc/sysconfig/llama-server`.
 - `~/.pi/agent/models.json` — provider/model catalog from the active preset in
-  `/var/lib/llama-cpp/models.ini` (model id + context window).
+  `/var/lib/llamora/models.ini` (model id + context window).
 - `~/.pi/agent/settings.json` — default provider/modeling level.
 
 ### Plasma pi-agent widget — updates script
@@ -292,11 +291,14 @@ Writes 7 entries, never clobbering existing files: the web UI link
 (`http://127.0.0.1:9931`), pi, pi-readonly (bwrap sandbox), sudo-pi,
 pi-sudo-readonly, an apikey file link, and a journalctl -f service watcher.
 
-### Environment — `data/agentic.sh`
+### Environment — `data/llamora-on-login.sh`
 
-Installed to `/etc/profile.d/agentic.sh`; exports `LLAMA_BASE_URL`, `LLAMA_API_KEY`
+Installed to `/etc/profile.d/llamora-on-login.sh`; exports `LLAMA_BASE_URL`, `LLAMA_API_KEY`
 and `LLAMA_MAX_CTX_SIZE` so any shell or OpenAI-compatible client can reach the
-server without reading pi's per-user config.
+server without reading pi's per-user config. It is also the single login hook:
+source-guarded, it runs `pi-config-sync.py` once per session and then
+`pi update --extensions` (replaces the old `pi-config-sync.desktop` autostart
+entry, which is no longer packaged).
 
 ### ksystemstats plugin — `plugins/ksystemstats-llamacpp/`
 
