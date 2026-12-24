@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.6
+Version:        0.2.7
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -286,6 +286,13 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Thu Dec 24 2026 - 0.2.7
+- Move the generated models.ini to /var/lib/llamora/models.ini,
+  a plain root-owned world-readable location
+- Rename the profile.d environment script to llamora-on-login.sh
+  (agentic.sh -> /etc/profile.d/llamora-on-login.sh)
+- Clean Up Cached Models shortcut to free up disk space
+
 * Wed Dec 23 2026 - 0.2.6
 - Package the delegate pi extension
 - APPEND_SYSTEM.md: podman sandboxing guidance
