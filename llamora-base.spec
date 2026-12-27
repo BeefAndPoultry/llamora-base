@@ -56,6 +56,9 @@ Requires:       mt7xxx-firmware
 Requires:       nxpwireless-firmware
 Requires:       realtek-firmware
 Requires:       tiwilink-firmware
+Requires:       tuned
+Requires:       tuned-ppd
+Requires:       thermald
 
 Requires:       qcom-wwan-firmware
 Requires:       intel-audio-firmware
