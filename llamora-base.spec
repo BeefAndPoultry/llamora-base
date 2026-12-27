@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.7
+Version:        0.2.8
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -263,6 +263,9 @@ if ! %{_libexecdir}/llamora/llamora-postinstall.sh; then
     exit "$status"
 fi
 
+%posttrans
+# TODO: can't run dnf here, but if we have cross-dep stuff it can go here
+
 %files
 %dir %{_libexecdir}/llamora
 %{_libexecdir}/llamora/*.sh
@@ -286,6 +289,10 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Sun Dec 27 2026 - 0.2.8
+- Improvements to delegate extension for pi
+- pi commands for delegate
+
 * Thu Dec 24 2026 - 0.2.7
 - Move the generated models.ini to /var/lib/llamora/models.ini,
   a plain root-owned world-readable location
