@@ -58,6 +58,7 @@ if echo "$GPU_INFO" | grep -qiE "Intel\(R\) (UHD|HD) Graphics"; then
     export GGML_VK_DISABLE_MMVQ=1
     export GGML_VK_PREFER_HOST_MEMORY=1
     export GGML_VK_SERIALIZE_SUBMISSIONS=1
+    export LLAMA_ARG_FLASH_ATTN=off
 fi
 
 echo "llama-cpp-launcher: starting llama-server"
