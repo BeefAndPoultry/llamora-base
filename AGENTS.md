@@ -47,7 +47,8 @@ gets the complete desktop, while the ISO itself stays small.
 │   ├── llama-cpp-populate-models.py  # RAM/VRAM tier detection -> models.ini
 │   ├── pi-config-sync.py      # Writes ~/.pi/agent/{auth,models,settings}.json
 │   ├── generate_key.py        # 8-word API key generator (secrets.SystemRandom)
-│   ├── create-shortcuts.sh    # Writes the 7 desktop shortcuts (idempotent, never clobbers)
+│   ├── create-shortcuts.sh    # Writes the desktop shortcuts (idempotent, always overwrites
+│   │                          # its own output); pi's modes are Desktop Actions in one pi.desktop
 │   ├── install-zswap.sh       # zswap + btrfs swapfile setup
 │   └── install-kwin-bridge.sh # Opt-in kwin-bridge installer
 ├── services/
@@ -287,9 +288,17 @@ On the user's first login, Plasma runs this script which:
 
 ### Desktop shortcuts — `create-shortcuts.sh`
 
-Writes 7 entries, never clobbering existing files: the web UI link
-(`http://127.0.0.1:9931`), pi, pi-readonly (bwrap sandbox), sudo-pi,
-pi-sudo-readonly, an apikey file link, and a journalctl -f service watcher.
+Always (re)writes its generated `.desktop` files on every run, so shortcuts
+converge on the canonical contents and mode bits (Desktop-dir copies get
+`chmod 0755`). The pi agent's modes live in a **single** `pi.desktop`: the
+default `Exec` runs plain pi, and the read-only (bwrap sandbox), sudo, and
+sudo-read-only variants are freedesktop **Desktop Actions**
+(`Actions=read-only;sudo;sudo-read-only;` + `[Desktop Action …]` groups). The
+script also removes the legacy separate `pi-readonly`/`sudo-pi`/
+`pi-sudo-readonly` launchers if present, so upgrades don't leave duplicates
+next to the combined file. Other entries: the web UI link (`http://127.0.0.1:9931`), an
+apikey file link, a journalctl -f service watcher, the changelog, Nvidia
+driver install, CUDA build, VRAM unload, and cached-model cleanup.
 
 ### Environment — `data/llamora-on-login.sh`
 

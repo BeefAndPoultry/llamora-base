@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.8
+Version:        0.2.9
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -289,6 +289,13 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Mon Dec 28 2026 - 0.2.9
+- Combine the pi agent launch modes into a single pi.desktop using
+  Desktop Actions (read-only, sudo, sudo-read-only)
+- pi-config-sync: remove the legacy delegate.ts / delegate/ extension
+  artifacts older versions left in ~/.pi/agent/extensions (the extension
+  is now llamora-delegate)
+
 * Sun Dec 27 2026 - 0.2.8
 - Improvements to delegate extension for pi
 - pi commands for delegate
