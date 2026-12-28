@@ -532,7 +532,7 @@ add_model_tier({
         # 31 GB RAM / 15 GB VRAM - Q8 KV offload to CPU
         {"min_ram_gb": 31, "min_vram_gb": 15,   "ctx-size": 81920,  "moe-cache-cpu-share": 0, "no-mmproj-offload": False},
         # 31 GB RAM / 11.5 GB VRAM - Q8 KV offload to CPU
-        {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872, "moe-cache-cpu-share": 0.6},
+        {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872,},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
         {"min_vram_gb": 7.5, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "moe-cache-cpu-share": 0.8},
     ],
