@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { DelegateParams } from "./types.ts";
-import { DELEGATE_DESCRIPTION, buildDelegateParameters } from "./definition.ts";
+import { DELEGATE_DESCRIPTION, DELEGATE_DESCRIPTION_READONLY, buildDelegateParameters } from "./definition.ts";
 import { parentLacksWriteAndEdit } from "./spawn.ts";
 import { runDelegateTask, DelegateRecursionError } from "./core.ts";
 import { registerDelegateCommands } from "./commands.ts";
@@ -32,11 +32,16 @@ export default function delegateExtension(pi: ExtensionAPI) {
         return;
     }
 
+    // A read-only parent (no write/edit at startup) drops read_only from the
+    // parameter schema — the child is always read-only — so it also gets a
+    // description variant that doesn't reference the parameter.
+    const parentReadOnly = parentLacksWriteAndEdit();
+
     pi.registerTool({
         name: "delegate",
         label: "Delegate Task",
-        description: DELEGATE_DESCRIPTION,
-        parameters: buildDelegateParameters(!parentLacksWriteAndEdit()),
+        description: parentReadOnly ? DELEGATE_DESCRIPTION_READONLY : DELEGATE_DESCRIPTION,
+        parameters: buildDelegateParameters(!parentReadOnly),
 
         async execute(_toolCallId, params: DelegateParams, signal, onUpdate, ctx: ExtensionContext) {
             try {

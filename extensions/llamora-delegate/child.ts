@@ -12,7 +12,8 @@ export function formatEventLine(event: any): string | null {
             return "🧠 Thinking...";
         case "tool_execution_start": {
             const args = event.args ? JSON.stringify(event.args) : "";
-            const preview = args.length > 72 ? args.slice(0, 69) + "..." : args;
+            const maxLen = 120;
+            const preview = args.length > maxLen ? args.slice(0, maxLen-3) + "..." : args;
             return `⚙ ${event.toolName}(${preview})`;
         }
         case "tool_execution_end":
@@ -26,7 +27,8 @@ export function formatEventLine(event: any): string | null {
                 .map((b: any) => b.text.trim())
                 .join(" ");
                 if (text) {
-                    return `💬 ${text.length > 100 ? text.slice(0, 97) + "..." : text}`;
+                    const maxLen = 120;
+                    return `💬 ${text.length > maxLen ? text.slice(0, maxLen-3) + "..." : text}`;
                 }
             }
             return null;

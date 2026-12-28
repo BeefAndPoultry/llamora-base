@@ -14,7 +14,16 @@ import type { DelegateParams } from "./types.ts";
  * research/inspection tasks as ideal delegate candidates.
  */
 export const DELEGATE_DESCRIPTION =
-    "Delegate a focused, self-contained task to a child agent (subagent) that runs hands-free and returns only its final response. Prefer delegating over doing the work yourself whenever a task is separable — this keeps the main context lean and lets the parent focus on planning and synthesis. In particular, research, investigation, code/file reading, verification, and other read-only work are IDEAL delegate candidates: pass read_only: true for anything that must not modify files. Read-only children are cheap and safe, and using them liberally is explicitly encouraged — do not hesitate to hand off inspection work instead of grepping/reading it all in the parent.";
+    "Delegate a focused, self-contained task to a child agent (subagent) that runs hands-free and returns only its final response. Prefer delegating over doing the work yourself whenever a task is separable — this keeps the main context lean and lets the parent focus on planning and synthesis. Small is fine: if you are about to read more than one file, run more than one search, or trace logic across a few modules to answer a question, that is a delegate task — 'it's just a quick look' is the classic case for handing off, not doing inline. In particular, research, investigation, code/file reading, verification, and other read-only work are IDEAL delegate candidates: pass read_only: true for anything that must not modify files. Read-only children are cheap and safe, and using them liberally is explicitly encouraged — do not hesitate to hand off inspection work instead of grepping/reading it all in the parent. Do not overthink before delegating, the subagent will figure it out.";
+
+/**
+ * Same description for a read-only parent (launched with --exclude-tools
+ * write,edit or --no-tools). The read_only parameter is dropped from the schema
+ * in that case — the child is always read-only anyway — so this variant must
+ * not mention it; instead it states that children run read-only by default.
+ */
+export const DELEGATE_DESCRIPTION_READONLY =
+    "Delegate a focused, self-contained task to a child agent (subagent) that runs hands-free and returns only its final response. Prefer delegating over doing the work yourself whenever a task is separable — this keeps the main context lean and lets the parent focus on planning and synthesis. Small is fine: if you are about to read more than one file, run more than one search, or trace logic across a few modules to answer a question, that is a delegate task — 'it's just a quick look' is the classic case for handing off, not doing inline. In particular, research, investigation, code/file reading, verification, and other read-only work are IDEAL delegate candidates: this session already runs without write/edit tools, so delegated children run read-only by default — there is no read_only parameter to pass, and you cannot request a writable child. Do not hesitate to hand off inspection work instead of grepping/reading it all in the parent. Do not overthink before delegating, the subagent will figure it out.";
 
 /**
  * Parameter schema for the delegate tool.

@@ -54,6 +54,14 @@ APPEND_SYSTEM_PATH = "/etc/skel/.pi/agent/APPEND_SYSTEM.md"
 SKILLS_DIR_PATH = "/etc/skel/.pi/agent/skills"
 EXTENSIONS_DIR_PATH = "/etc/skel/.pi/agent/extensions"
 
+# Legacy delegate extension artifacts shipped by older llamora-base versions:
+# first as a single extensions/delegate.ts file, then as an extensions/delegate/
+# folder. The extension is now shipped as extensions/llamora-delegate/. Because
+# _sync_tree only adds/overwrites and never deletes, the old copies would linger
+# in the user's extensions dir and pi would keep loading them alongside the new
+# one (two delegate tools); they are removed on every sync instead.
+LEGACY_EXTENSION_PATHS = ("delegate.ts", "delegate")
+
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -437,6 +445,34 @@ def _sync_user_skills(agent_dir):
         return False
 
 
+def _remove_legacy_extensions(dst):
+    """Remove legacy delegate extension artifacts from ``dst``.
+
+    Deletes ``dst/delegate.ts`` and the ``dst/delegate/`` folder left behind by
+    older llamora-base releases (the extension is now ``llamora-delegate``).
+    Best-effort: missing entries are skipped and errors are swallowed, so sync
+    stays resilient. Returns True when at least one entry was removed.
+    """
+    removed = False
+    for name in LEGACY_EXTENSION_PATHS:
+        path = os.path.join(dst, name)
+        try:
+            if os.path.islink(path):
+                # Symlinks (including dangling ones) are removed, never followed.
+                os.remove(path)
+                removed = True
+            elif os.path.isdir(path):
+                import shutil
+                shutil.rmtree(path)
+                removed = True
+            elif os.path.lexists(path):
+                os.remove(path)
+                removed = True
+        except OSError:
+            pass
+    return removed
+
+
 def _sync_user_extensions(agent_dir):
     """Copy the packaged extensions from EXTENSIONS_DIR_PATH into the user's
     extensions dir.
@@ -444,14 +480,18 @@ def _sync_user_extensions(agent_dir):
     Same policy as skills: missing files are added, and existing files whose
     contents differ from the packaged version are overwritten so template
     changes propagate on upgrade (a local edit to a packaged file is replaced);
-    files that already match are left untouched. Returns True when at least one
-    file was created or overwritten. Never fails — any error is swallowed so
-    sync_home stays resilient.
+    files that already match are left untouched. Legacy delegate extension
+    artifacts from older llamora-base versions (``delegate.ts``, ``delegate/``)
+    are removed first — _sync_tree never deletes, and pi would otherwise keep
+    loading the stale copies next to ``llamora-delegate``. Returns True when at
+    least one file was created or overwritten or a legacy entry was removed.
+    Never fails — any error is swallowed so sync_home stays resilient.
     """
     dst = os.path.join(agent_dir, "extensions")
     try:
         os.makedirs(dst, exist_ok=True)
-        return _sync_tree(EXTENSIONS_DIR_PATH, dst)
+        removed = _remove_legacy_extensions(dst)
+        return _sync_tree(EXTENSIONS_DIR_PATH, dst) or removed
     except OSError:
         return False
 
