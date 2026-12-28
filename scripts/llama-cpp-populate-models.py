@@ -5,13 +5,20 @@ The output path is /var/lib/llamora/models.ini, a plain root-owned,
 world-readable location. The script runs as root from the llama-server unit's
 ExecStartPre (+ prefix) before the server (a DynamicUser) starts.
 
-VRAM is read from "dedicated video memory" via `glxinfo`. If that
-string is unavailable the script tries `nvidia-smi`, then AMD/Intel sysfs, and
-finally falls back to 0 GiB so only integrated/no-gpu tiers are considered.
+GPU detection runs the sibling ``quick-bench.py`` (which writes a zero-weight
+Tiny-LLM-shaped GGUF, runs ``llama-bench`` against it and prints a throughput
+**score**); llama-bench reports the GPU name and total VRAM in its log output.
+The result (GPU name, VRAM, score) is cached in ``/var/lib/llamora/`` and only
+re-measured when the GPU's PCI IDs (read from sysfs) change, so model selection
+is stable across boots instead of jittering around a tier's ``min_score``.
+If the benchmark cannot run, VRAM falls back to 0 GiB and the score to unknown,
+so only no-gpu tiers (and tiers without ``min_score``) are considered.
 """
 import configparser
 import glob
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,120 +31,12 @@ USER_MODELS_GLOB = "/home/*/.llama-cpp/models.ini"
 OVERRIDE_CONF = "/etc/llamora/models-override.conf"
 # Directory whose total disk size is used for model selection
 DISK_SIZE_DIR = "/var/cache/llama-server/"
-
-# TODO: use llama-bench --hf-repo mradermacher/Tiny-LLM-GGUF --hf-file Tiny-LLM.IQ4_XS.gguf -p 4096 to determine speed
-""" Benchmark results look like this for an RTX 2080:
-| model                          |       size |     params | backend    | ngl |            test |                  t/s |
-| ------------------------------ | ---------: | ---------: | ---------- | --: | --------------: | -------------------: |
-| llama ?B IQ4_XS - 4.25 bpw     |   9.89 MiB |    12.99 M | CUDA       |  -1 |          pp4096 |  310068.02 ± 5274.59 |
-| llama ?B IQ4_XS - 4.25 bpw     |   9.89 MiB |    12.99 M | CUDA       |  -1 |           tg128 |      5677.90 ± 42.00 |
-
-old Intel iGPU gets 28459 pp, 444 tg
-
-or maybe we can get enough info from vulkaninfo to skip the benchmark, we just need to know if the computer is unbareably slow like that old Intel iGPU
-"""
-
-def parse_eglinfo_vram():
-    """Return dedicated VRAM in GiB from `glxinfo`, or None if absent.
-
-    On unified-memory hardware there is no "Dedicated video memory" line. The
-    "Total available memory" line is used instead. Note that eglinfo's
-    "Renderbuffer free aux. memory" fluctuates with what is currently loaded,
-    so it is no longer used.
-
-    Unified memory is shared with the rest of the system, so the raw total
-    overstates what is actually usable as VRAM. We apply a conservative
-    heuristic: max(total - 10 GiB, total / 2).
-    """
-    eglinfo = shutil.which("eglinfo")
-    if not eglinfo:
-        return None
-    try:
-        out = subprocess.run(
-            [eglinfo], capture_output=True, text=True, timeout=10
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-    unified = False
-    renderbuffer = None
-    for line in out.splitlines():
-        line = line.strip()
-        if line == "Unified memory: yes":
-            unified = True # TODO: exclude --moe-cache-mib for unified memory?
-        if line.startswith("Dedicated video memory:"):
-            parts = line.split(":")
-            if len(parts) < 2:
-                return None
-            try:
-                value, unit = parts[1].strip().split()
-            except ValueError:
-                return None
-            try:
-                size = float(value)
-            except ValueError:
-                return None
-            if size is None or size <= 0:
-                continue
-            unit = unit.lower()
-            if unit == "mb":
-                return size / 1024.0
-            if unit == "gb":
-                return size
-            print(f"Unknown VRAM unit '{unit}' from glxinfo", file=sys.stderr)
-            return None
-        if line.startswith("Total available memory:"):
-            # e.g. "Total available memory: 32017 MB"
-            total = line.split(":", 1)[1].split(",")[0].strip()
-            try:
-                value, unit = total.split()
-            except ValueError:
-                continue
-            try:
-                size = float(value)
-            except ValueError:
-                continue
-            unit = unit.lower()
-            if unit == "mb":
-                size /= 1024.0
-            elif unit != "gb":
-                print(f"Unknown VRAM unit '{unit}' from eglinfo", file=sys.stderr)
-                continue
-            renderbuffer = size
-    if renderbuffer is not None:
-        # Conservative estimate of usable VRAM on unified memory
-        renderbuffer = max(renderbuffer - 10.0, renderbuffer / 2.0)
-    return renderbuffer
-
-
-def detect_vram_gb():
-    """Best-effort VRAM in GiB. Returns 0 when detection fails entirely."""
-    vram = parse_eglinfo_vram()
-    if vram is not None:
-        return vram
-
-    nvidia_smi = shutil.which("nvidia-smi")
-    if nvidia_smi:
-        try:
-            out = subprocess.run(
-                [nvidia_smi, "--query-gpu=memory.total",
-                 "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=10
-            ).stdout.strip().splitlines()
-            if out:
-                return float(out[0].replace(",", "")) / 1024.0
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
-
-    for path in ("/sys/class/drm/card0/device/mem_info_vram_total",
-                 "/sys/class/drm/card/device/mem_info_vram_total"):
-        try:
-            with open(path) as fh:
-                return int(fh.read().strip()) / (1024 ** 3)
-        except (OSError, ValueError):
-            continue
-
-    return 0.0
+# quick-bench.py lives next to this script (both install to /usr/libexec/llamora)
+BENCH_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quick-bench.py")
+# Cached benchmark result (gpu_ids/gpu_name/vram_gb/score); rerun only when the
+# GPU's PCI IDs change so tier selection never flip-flops between boots.
+BENCH_CACHE = "/var/lib/llamora/gpu-bench-cache.json"
+BENCH_TIMEOUT = 300  # seconds; the default quick-bench sweep takes ~2 s
 
 
 # Global list of expanded model presets. add_model_tier() fills this in from
@@ -152,7 +51,13 @@ def add_model_tier(model):
     hf-repo, hf-file, load-on-startup, and any default ubatch/ctx/flags. Its
     ``"tiers"`` list is a sequence of per-hardware presets; each preset only
     overrides the keys that differ from the base (ctx-size, cache-ram,
-    min_ram_gb, min_vram_gb, moe-* params, ...).
+    min_ram_gb, min_vram_gb, min_score, moe-* params, ...).
+
+    A preset's optional ``min_score`` (quick-bench throughput score, average of
+    llama-bench's avg_ts values) gates selection on GPU/CPU speed: presets
+    whose ``min_score`` is above the measured score are skipped, which keeps
+    "unbearably slow" machines (e.g. old iGPUs) off presets they cannot run
+    well. A preset without ``min_score`` accepts any speed.
 
     Every preset is written out as a fully-merged flat dict (base fields with
     that preset's values overlaid) and appended to the global registry. To
@@ -303,9 +208,154 @@ def collect_user_models():
     return models
 
 
-def write_models_ini(model, sleep_idle_seconds=None):
+def get_gpu_ids():
+    """Stable hardware key for the installed GPU(s), or None.
+
+    The human-readable GPU name is only reported by llama-bench itself, so the
+    cache validity check uses the GPUs' PCI vendor:device IDs from sysfs
+    instead -- free to read, no external tools, and stable across boots. The
+    IDs of every DRM card are combined (sorted) so a multi-GPU machine keys on
+    the whole set.
+    """
+    ids = []
+    for vendor_path in sorted(glob.glob("/sys/class/drm/card*/device/vendor")):
+        try:
+            with open(vendor_path) as fh:
+                vendor = fh.read().strip()
+            with open(os.path.join(os.path.dirname(vendor_path), "device")) as fh:
+                devid = fh.read().strip()
+        except OSError:
+            continue
+        ids.append(f"{vendor}:{devid}")
+    return ",".join(ids) if ids else None
+
+
+def load_bench_cache():
+    """The cached benchmark result, or None if missing/invalid.
+
+    Valid means: gpu_ids present, gpu_name present, and both vram_gb and score
+    are numbers.
+    """
+    try:
+        with open(BENCH_CACHE, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if (isinstance(data, dict)
+            and data.get("gpu_ids") and data.get("gpu_name")
+            and isinstance(data.get("vram_gb"), (int, float))
+            and isinstance(data.get("score"), (int, float))):
+        return data
+    return None
+
+
+def save_bench_cache(gpu_ids, gpu_name, vram_gb, score):
+    """Write the benchmark result cache (best-effort; never fails the run)."""
+    data = {"gpu_ids": gpu_ids, "gpu_name": gpu_name,
+            "vram_gb": vram_gb, "score": score}
+    try:
+        os.makedirs(os.path.dirname(BENCH_CACHE), exist_ok=True)
+        with open(BENCH_CACHE, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+            fh.write("\n")
+        os.chmod(BENCH_CACHE, 0o644)
+    except OSError as exc:
+        print(f"Warning: could not write {BENCH_CACHE}: {exc}", file=sys.stderr)
+
+
+def run_quick_bench():
+    """Run quick-bench.py; return (gpu_name, vram_gb, score).
+
+    Parsing sources (see quick-bench.py's output contract):
+    * GPU name -- the ``gpu_info`` field of the llama-bench JSON on stdout
+      (fallback: llama-bench's "Device N: <name>," log line on stderr);
+    * VRAM -- llama-bench's "Total VRAM: <N> MiB" line on stderr (absent on
+      CPU-only runs, which means 0 GiB);
+    * score -- the number quick-bench prints after its final
+      "score (average of N avg_ts values):" line.
+
+    Any field that cannot be parsed comes back as None (VRAM as 0.0) with a
+    warning; the caller decides how to cope.
+    """
+    if not os.path.isfile(BENCH_SCRIPT):
+        print(f"Warning: {BENCH_SCRIPT} not found; skipping GPU benchmark",
+              file=sys.stderr)
+        return None, 0.0, None
+    try:
+        proc = subprocess.run(
+            [sys.executable, BENCH_SCRIPT],
+            capture_output=True, text=True, timeout=BENCH_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Warning: could not run {BENCH_SCRIPT}: {exc}", file=sys.stderr)
+        return None, 0.0, None
+    if proc.returncode != 0:
+        print(f"Warning: {BENCH_SCRIPT} exited {proc.returncode}:\n"
+              f"{proc.stderr}", file=sys.stderr)
+        return None, 0.0, None
+
+    gpu_name = None
+    m = re.search(r'"gpu_info":\s*"([^"]+)"', proc.stdout)
+    if m:
+        gpu_name = m.group(1)
+    elif (m := re.search(r"Device \d+: ([^,]+),", proc.stderr)):
+        gpu_name = m.group(1).strip()
+
+    vram_gb = 0.0
+    if (m := re.search(r"Total VRAM: (\d+) MiB", proc.stderr)):
+        vram_gb = int(m.group(1)) / 1024.0
+
+    score = None
+    if (m := re.search(
+            r"score \(average of \d+ avg_ts values\):\s*\n([0-9.]+)",
+            proc.stdout)):
+        score = float(m.group(1))
+
+    if gpu_name is None:
+        print("Warning: could not parse GPU name from benchmark output",
+              file=sys.stderr)
+    if score is None:
+        print("Warning: could not parse benchmark score from output",
+              file=sys.stderr)
+    return gpu_name, vram_gb, score
+
+
+def detect_gpu():
+    """Return (gpu_name, vram_gb, score), using the cache when the GPU is unchanged.
+
+    The benchmark is only re-run when the GPU's PCI IDs differ from the cached
+    ones (or no usable cache exists), so a machine sitting near a tier's
+    ``min_score`` cutoff always selects the same preset instead of jittering
+    with benchmark noise. On benchmark failure this returns
+    ``(None, 0.0, None)`` -- no VRAM, unknown speed.
+    """
+    gpu_ids = get_gpu_ids()
+    cache = load_bench_cache()
+    if cache is not None and gpu_ids is not None and cache["gpu_ids"] == gpu_ids:
+        print(f"Using cached benchmark for {cache['gpu_name']} "
+              f"(score {cache['score']:.1f}); GPU unchanged")
+        return cache["gpu_name"], cache["vram_gb"], cache["score"]
+
+    gpu_name, vram_gb, score = run_quick_bench()
+    if gpu_name is not None and score is not None and gpu_ids is not None:
+        save_bench_cache(gpu_ids, gpu_name, vram_gb, score)
+    return gpu_name, vram_gb, score
+
+
+def write_models_ini(model, sleep_idle_seconds=None, gpu_name=None):
+    # Intel UHD/HD iGPUs: flash-attn is unreliable on Intel's backends and the
+    # quantized KV caches misbehave there, so force flash-attn off, a small
+    # ubatch and f16 K/V caches in the global [*] section.
+    intel_gpu = bool(gpu_name) and (
+        "Intel(R) UHD Graphics" in gpu_name
+        or "Intel(R) HD Graphics" in gpu_name
+    )
+    cache_k = "f16" if intel_gpu else "q8_0"
+    cache_v = "f16" if intel_gpu else "q8_0"
+    reasoning_budget = "2000" if intel_gpu else "5000"
+
     lines = []
-    lines.append("""
+    lines.append(f"""
 [*]
 models-max = 1
 load-mode = mmap
@@ -315,15 +365,19 @@ no-mmproj-offload = true
 dedup-cache-models = true
 stop-timeout = 60
 ctx-size = 65536
-cache-type-k = q8_0
-cache-type-v = q8_0
+cache-type-k = {cache_k}
+cache-type-v = {cache_v}
 moe-cache-fit = true
 moe-cache-cpu-share = 0.5
 cache-ram = 2000
-reasoning-budget = 5000
+reasoning-budget = {reasoning_budget}
 reasoning-budget-message = ' [Reasoning budget exhausted. Proceeding to final response...]'
 predict = 25000
 """)
+
+    if intel_gpu:
+        lines.append("flash-attn = off")
+        lines.append("ubatch-size = 128")
 
     # Add sleep-idle-seconds if specified
     if sleep_idle_seconds is not None:
@@ -339,7 +393,8 @@ predict = 25000
     models = {
         model["name"]: {
             key: value for key, value in model.items()
-            if key not in ("name", "min_ram_gb", "min_vram_gb", "min_space")
+            if key not in ("name", "min_ram_gb", "min_vram_gb", "min_space",
+                           "min_score")
         },
     }
     for name, (path, params) in collect_user_models().items():
@@ -466,8 +521,16 @@ def main(argv=None):
     
     # Command-line arguments take highest precedence
     mem_gb = take_value("--mem-gb") or config_overrides.get('mem_gb') or get_mem_gb()
-    vram_gb = take_value("--vram-gb") or config_overrides.get('vram_gb') or detect_vram_gb()
     disk_gb = take_value("--disk-gb") or config_overrides.get('disk_gb') or get_disk_size_gb(DISK_SIZE_DIR)
+
+    # GPU name/VRAM/score come from quick-bench (cached until the GPU changes),
+    # unless --vram-gb or the override config pins VRAM explicitly.
+    vram_override = take_value("--vram-gb") or config_overrides.get('vram_gb')
+    if vram_override is not None:
+        vram_gb = vram_override
+        gpu_name, score = None, None
+    else:
+        gpu_name, vram_gb, score = detect_gpu()
 
     # write=false in the config file (or --no-write on the command line) keeps
     # an existing, possibly hand-tuned models.ini untouched
@@ -492,9 +555,18 @@ def main(argv=None):
 
     print(f"Detected {mem_gb:.1f} GiB RAM, {vram_gb:.1f} GiB VRAM, "
           f"{disk_gb:.1f} GiB total disk on {DISK_SIZE_DIR}")
+    if gpu_name:
+        score_str = f"{score:.1f}" if score is not None else "unknown"
+        print(f"Detected GPU '{gpu_name}' with benchmark score {score_str}")
 
     for tier in _registry:
         if mem_gb >= tier["min_ram_gb"] and vram_gb >= tier["min_vram_gb"]:
+            min_score = tier.get("min_score")
+            if min_score is not None and (score is None or score < min_score):
+                print(f"Skipping {tier['name']}: score "
+                      f"{'unknown' if score is None else f'{score:.1f}'} "
+                      f"below min_score {min_score}", file=sys.stderr)
+                continue
             if not has_enough_space(tier, disk_gb):
                 print(f"Skipping {tier['name']}: only "
                       f"{disk_gb:.1f} GiB total disk", file=sys.stderr)
@@ -502,7 +574,7 @@ def main(argv=None):
             tier["alias"] = "default"
             print('Selected model preset:', repr(tier))
             if not dry_run and not no_write:
-                write_models_ini(tier, sleep_idle_seconds)
+                write_models_ini(tier, sleep_idle_seconds, gpu_name)
             return 0
 
     print("No matching tier found", file=sys.stderr)
@@ -523,6 +595,7 @@ add_model_tier({
     "cache-ram": 2500,
     "min_ram_gb": 30,
     "min_space": 100,
+    "min_score": 10000,
     "tiers": [
         {"min_ram_gb": 60, "min_vram_gb": 30,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000,},
         # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
@@ -558,6 +631,7 @@ add_model_tier({
     "cache-ram": 2500,
     "min_ram_gb": 14,
     "min_space": 80, # don't let downloads fill up the user's drive
+    "min_score": 10000, # should be better than an old Intel iGPU
     "tiers": [
         {"min_ram_gb": 22, "min_vram_gb": 5.5, "cache-ram": 4000, "moe-cache-cpu-share": 0.8},
         {"min_vram_gb": 5.5, "moe-cache-cpu-share": 0.8},
@@ -583,14 +657,20 @@ add_model_tier({
     "hf-repo": "LiquidAI/LFM3-1.7B-GGUF",
     "hf-file": "LFM3-1.7B-QAD-Q4_0.gguf",
     "load-on-startup": True,
-    # KV cache is q8_0 except the Q6_K tier; ctx 65536 except the deepest tier
+    # KV cache is q8_0 except the top tier; ctx 65536 except the worst tiers. Aggressive use of cache-ram because prefill is probably slow.
     "ctx-size": 65536,
     "tiers": [
-        {"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 70, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 1600},
-        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "cache-ram": 3000}, # GTX 970
-        {"min_ram_gb": 11, "min_vram_gb": 3.5,  "cache-ram": 1600}, # GTX 970
-        {"min_ram_gb": 7,  "min_vram_gb": 3.5,  "cache-ram": 800}, # GTX 970
-        {"min_ram_gb": 0,  "min_vram_gb": 0,    "ctx-size": 32768, "cache-ram": 600, "reasoning-budget": 1000},
+        #{"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 70, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 1600},
+        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "cache-ram": 4000, "cache-type-k": "f16", "cache-type-v": "f16"}, # GTX 970, llama-fit-params says 2099 MB
+
+        {"min_ram_gb": 15, "min_vram_gb": 2.7,  "cache-ram": 4000}, # 1060 3GB, 780. llama-fit-params says 1736 MB
+        {"min_ram_gb": 11, "min_vram_gb": 2.7,  "cache-ram": 2000},
+        {"min_ram_gb": 7,  "min_vram_gb": 2.7,  "cache-ram": 900},
+
+        {"min_ram_gb": 15, "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 4000, "reasoning-budget": 1000}, # llama-fit-params says 1275 MB
+        {"min_ram_gb": 11, "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 2000, "reasoning-budget": 1000},
+        {"min_ram_gb": 7,  "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 900, "reasoning-budget": 1000}, # sized for 2 full contexts (413 MB each)
+        {"min_ram_gb": 0,  "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 600, "reasoning-budget": 1000},
     ],
 })
 
