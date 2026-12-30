@@ -2,7 +2,7 @@ Name:           llamora-base
 Version:        0.2.10
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
-License:        MIT
+License:        AGPL-3.0-only
 URL:            https://github.com/BeefAndPoultry/llamora-base
 VCS:            {{{ git_dir_vcs }}}
 Source0:        {{{ git_dir_pack }}}
@@ -199,6 +199,9 @@ install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
     %{_builddir}/%{name}-%{version}/scripts/*.py
 # Ensure all Python scripts have executable permissions
 chmod 0755 %{buildroot}%{_libexecdir}/llamora/*.py
+# License file (AGPL-3.0-only), installed to the standard licenses dir
+install -D -m 0644 %{_builddir}/%{name}-%{version}/LICENSE \
+    %{buildroot}%{_licensedir}/%{name}/LICENSE
 install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/ksystemstats-llamacpp/llama-monitor.page \
     %{buildroot}/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 # llama.cpp inference server + its sysconfig, installed by llamora-base
@@ -272,6 +275,7 @@ fi
 # TODO: can't run dnf here, but if we have cross-dep stuff it can go here
 
 %files
+%license %{_licensedir}/%{name}/LICENSE
 %dir %{_libexecdir}/llamora
 %{_libexecdir}/llamora/*.sh
 %{_libexecdir}/llamora/*.py
