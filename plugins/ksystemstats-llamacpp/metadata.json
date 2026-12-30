@@ -5,6 +5,6 @@
         "Version": "1.0.0",
         "Category": "Monitoring",
         "Author": "Fedora Agentic",
-        "License": "LGPL-2.1-or-later"
+        "License": "AGPL-3.0-only"
     }
 }

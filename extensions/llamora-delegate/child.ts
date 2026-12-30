@@ -9,10 +9,11 @@ export function formatEventLine(event: any): string | null {
 
     switch (event.type) {
         case "turn_start":
-            return "🧠 Thinking...";
+            return "🧠 Thinking…";
         case "tool_execution_start": {
             const args = event.args ? JSON.stringify(event.args) : "";
-            const preview = args.length > 72 ? args.slice(0, 69) + "..." : args;
+            const maxLen = 120;
+            const preview = args.length > maxLen ? args.slice(0, maxLen-2) + "…" : args;
             return `⚙ ${event.toolName}(${preview})`;
         }
         case "tool_execution_end":
@@ -26,7 +27,8 @@ export function formatEventLine(event: any): string | null {
                 .map((b: any) => b.text.trim())
                 .join(" ");
                 if (text) {
-                    return `💬 ${text.length > 100 ? text.slice(0, 97) + "..." : text}`;
+                    const maxLen = 120;
+                    return `💬 ${text.length > maxLen ? text.slice(0, maxLen-2) + "…" : text}`;
                 }
             }
             return null;
@@ -39,9 +41,16 @@ export function formatEventLine(event: any): string | null {
 }
 
 /**
- * Spawns the delegated `pi` child process and streams its JSON events, invoking
- * onLog for each formatted event line, onStreamText for text deltas, and
- * onUpdate for every formatted line. Resolves with the child's exit code.
+ * Spawns the delegated `pi` child process and streams its JSON events from
+ * stdout, invoking onLog for each formatted event line, onStreamText for text
+ * deltas, and onUpdate for every formatted line. Resolves with the child's exit
+ * code.
+ *
+ * The child's stderr passes straight through to the terminal (`inherit`): the
+ * child's llamora-notify only emits its OSC 9;4 terminal progress when its own
+ * stderr is a TTY, and the parent's TUI renders on stdout, so stderr is free
+ * for the child to use. The trade-off is that stderr can no longer be captured
+ * for an error log — the user sees it live instead.
  */
 export function runChildProcess(opts: RunChildOptions): Promise<number> {
     const { childCommand, childArgs, cwd, env, signal, onLog, onStreamText, onUpdate } = opts;
@@ -49,7 +58,7 @@ export function runChildProcess(opts: RunChildOptions): Promise<number> {
         const child = spawn(childCommand, childArgs, {
             cwd,
             env,
-            stdio: ["ignore", "pipe", "pipe"],
+            stdio: ["ignore", "pipe", "inherit"],
         });
 
         const onAbort = () => {
@@ -85,11 +94,6 @@ export function runChildProcess(opts: RunChildOptions): Promise<number> {
             }
         });
 
-        let stderrOutput = "";
-        child.stderr.on("data", (chunk: Buffer) => {
-            stderrOutput += chunk.toString("utf-8");
-        });
-
         child.on("error", (err) => {
             signal?.removeEventListener("abort", onAbort);
             reject(err);
@@ -97,9 +101,6 @@ export function runChildProcess(opts: RunChildOptions): Promise<number> {
 
         child.on("close", (code) => {
             signal?.removeEventListener("abort", onAbort);
-            if (code !== 0 && stderrOutput.trim()) {
-                onLog?.(`Stderr: ${stderrOutput.trim()}`);
-            }
             resolve(code ?? 0);
         });
     });
