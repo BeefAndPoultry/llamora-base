@@ -16,13 +16,18 @@ import { runDelegateTask } from "./core.ts";
  *   /delegate-ro <task>     child runs in the read-only bubblewrap sandbox
  *
  * All three share runDelegateTask, so they cannot drift from the tool.
+ *
+ * Commands ignore the per-installation config entirely: llamora-delegate.json
+ * shapes only the tool definition the model sees, while the slash commands
+ * are the human surface and keep every mode available — /delegate-fork works
+ * even when the fork feature is disabled for the tool.
  */
 
 interface CommandSpec {
     name: string;
     description: string;
     fork: boolean;
-    /** undefined = read-only defaults to the parent's state; true = force the sandbox. */
+    /** undefined = defer to the read_only_default policy (a read-only parent always forces the sandbox); true = force the sandbox. */
     readOnly: boolean | undefined;
 }
 
@@ -90,7 +95,9 @@ function makeHandler(spec: CommandSpec, pi: ExtensionAPI) {
                 { triggerTurn: false }
             );
 
-            ctx.ui.notify(`Delegate finished (${result.details.delegateId.slice(0, 8)})`, "info");
+            // Commands always run a single task, so delegateId is always set;
+            // the optional chain just keeps the type honest.
+            ctx.ui.notify(`Delegate finished (${result.details.delegateId?.slice(0, 8) ?? "batch"})`, "info");
         } catch (err) {
             ctx.ui.notify(`Delegate failed: ${err instanceof Error ? err.message : String(err)}`, "error");
         }

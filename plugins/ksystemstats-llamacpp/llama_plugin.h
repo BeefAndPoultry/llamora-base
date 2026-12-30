@@ -47,7 +47,8 @@ private:
 
     // Convenience request builder + the idle-sensor reset used when no model
     // is loaded, so their .cpp definitions link and are callable.
-    QNetworkRequest makeRequest(const QString &path, const QString &modelId = QString()) const;
+    QNetworkRequest makeRequest(const QString &path, const QString &modelId = QString(),
+                                bool noAutoload = false) const;
     void resetIdleValues();
 
     QUrl m_baseUrl;                 // server base URL, resolved by loadServerConfig()

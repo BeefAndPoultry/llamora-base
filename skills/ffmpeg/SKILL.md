@@ -210,3 +210,12 @@ ffmpeg -i input.mp4 -c:v copy -af "loudnorm=I=-16:TP=-1.5:LRA=11" normalized.mp4
 2. **Fall back to software encoding on hardware errors:** If VA-API or NVENC fails due to missing drivers (such as Nouveau on NVIDIA), unsupported codec profiles on older GPUs, or hybrid GPU node selection, retry with `libx264`, `libx265`, or `libsvtav1`.
 3. **Keep dimensions divisible by 2:** Use `-2` instead of `-1` in `scale=` and `scale_vaapi=` filters whenever encoding `yuv420p` or `nv12` so odd dimensions do not abort the run.
 4. **Test filters on a short slice first:** For long recordings, validate filter chains, hardware device flags, and quality settings with `-t 10` before encoding the full file.
+
+## Delegating Work
+
+The `delegate` tool runs a subtask in a child agent and returns only its final response. Use it to keep bulky ffmpeg output — per-frame progress spam, raw probe dumps, per-file logs — out of the main session's context, which reduces compactions and keeps the session focused. Pass absolute paths and the exact commands in the task text — children cannot see this conversation.
+
+- **Bulk ffprobe inspection:** Delegate the `ffprobe` JSON/csv commands from "Inspecting Media First" across a whole directory of videos and have the child report only codec/resolution/duration summaries, instead of flooding the main context with raw stream dumps.
+- **Long encodes:** Offload full-file `ffmpeg` transcodes (e.g. the `libx264`/`libsvtav1`/NVENC compression recipes, multi-clip slideshow builds via `scripts/xfade_slideshow.sh`) to a delegate; ffmpeg's verbose progress output never enters the main session, and the child returns just the outcome (optionally verified with a quick `ffprobe` of the result).
+- **Batch processing:** One delegate call with an ARRAY of tasks runs many conversions (e.g. `ffmpeg -i X -c:a libopus output.opus` for every file in a directory, or per-file remuxes with `-c copy`); the child returns a one-line status per file instead of every command's full log.
+- **Filter validation on short slices:** Delegate the `-t 10` test-encode from Workflow Rule 4 to a child (with `read_only: true` writing outputs to /tmp) so trial runs of `xfade` chains or hardware flags never touch real files and their output never clutters the parent context.

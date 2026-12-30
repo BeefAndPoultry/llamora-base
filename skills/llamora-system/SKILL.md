@@ -105,3 +105,13 @@ Boot into an old snapshot: pick it in the GRUB boot menu (grub-btrfs entries).
 - **pi doesn't see models / auth errors**: re-run `sudo /usr/libexec/llamora/pi-config-sync.py` and restart the pi session.
 - **No shell env vars**: `LLAMA_*` come from profile.d (login shells) or the KDE login manager; source `/etc/profile.d/llamora-on-login.sh` manually if needed.
 - **Model cache on btrfs**: the populate script sets NoCoW + no-compression on `/var/cache/private/llama-server` (`chattr +C -c`); verify with `lsattr -d` if model downloads look slow or CoW-space-hungry.
+
+## Delegating Work
+
+For read-only troubleshooting, use the `delegate` tool with `read_only: true` so bulky output stays in the child agent and the main session stays lean. A single delegate call accepts an array of tasks (all results returned together) — batch independent status checks into one call.
+
+- Batch a status sweep in one delegate call: `systemctl status llama-server`, `journalctl -u llama-server -n 200 --no-pager`, `curl` the `/v1/models` endpoint with the API key, and `df -h /var` — the journal tail never hits the parent context.
+- Delegate log spelunking: search `journalctl -u llama-server` for model-load failures, populate-script errors, or slot/metrics anomalies, and report only the relevant excerpts.
+- Inspect state in one sandboxed child: `cat /var/lib/llamora/models.ini`, `/etc/llamora/models-override.conf`, tier-detection inputs (`free -h`, `nvidia-smi`/`eglinfo`), and `snapper list` / `sudo snapper -c home list` to correlate config with snapshot history.
+- Check the model cache and btrfs flags: `ls -lh /var/cache/private/llama-server`, `lsattr -d` on that path, and disk usage — verification that must not modify anything.
+- Since children can't see this conversation, pass full paths and commands (e.g. `/usr/libexec/llamora/llama-cpp-populate-models.py`, `/etc/llama-cpp/apikey`) in the task text.

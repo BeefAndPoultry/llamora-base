@@ -85,6 +85,15 @@ awk -F'\t' '$1==5 && $11!=-1 && $11<80 {print $11": "$12}' out.tsv
 awk -F'\t' '$1==5 && $11>=0 {s+=$11; n++} END {printf "%.1f over %d words\n", s/n, n}' out.tsv
 ```
 
+## Delegating OCR Work
+
+Use the `delegate` tool to keep bulky OCR output and preprocessing experiments out of the main context — the child returns only its final response:
+
+- **Batch OCR**: one delegate call with an array of tasks, one task per image (or per `images.txt` list-file page group), running `tesseract "$f" "${f%.*}" -l eng` per task; all results come back together.
+- **Preprocessing A/B trials**: delegate experiments comparing `-normalize`, `-threshold 50%`, dark-theme `-negate -normalize -resize` variants, scoring each with the mean-confidence awk one-liner over `out.tsv` so only the winner's numbers land in the main session.
+- **Survey which images contain text**: a `read_only: true` child can run tesseract on every image in a folder and report which produce empty/low-confidence output — nothing in the image tree gets modified.
+- **Pass absolute paths**: children can't see the parent conversation, so include the full image paths and where to write `.txt`/`.tsv` output in each task's text.
+
 ## Notes
 
 - Tesseract 4+/5 has no `--deskew` flag (that belongs to ocrmypdf); deskew standalone images with ImageMagick.
