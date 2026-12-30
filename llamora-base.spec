@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.9
+Version:        0.2.10
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        MIT
@@ -26,7 +26,7 @@ Requires:       curl
 Requires:       jq
 Requires:       snapper
 Requires:       grub-btrfs
-Requires:       llama-cpp
+Requires:       llama-cpp >= 1.2.0
 Requires:       ksystemstats
 Requires:       btrfs-assistant
 Requires:       btrfsmaintenance
@@ -118,6 +118,9 @@ Requires:       kaffeine
 Requires:       ImageMagick
 Requires:       ffmpeg
 Requires:       ffmpegthumbs
+Requires:       python3-opencv
+Requires:       python3-numpy
+Requires:       opencv-data
 
 # PDFs
 Requires:       poppler-utils
@@ -150,6 +153,7 @@ Requires:       kde-gtk-config
 Requires:       kdeplasma-addons
 Requires:       kfind
 Requires:       khelpcenter
+Requires:       kde-connect
 Requires:       kio-admin
 Requires:       kjournald
 Requires:       kolourpaint
@@ -164,6 +168,7 @@ Requires:       samba-client
 Requires:       samba-usershares
 Requires:       spectacle
 Requires:       systemd-oomd-defaults
+Requires:       ydotool
 
 # Fonts
 Requires:       default-fonts
@@ -289,6 +294,25 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Wed Dec 30 2026 - 0.2.10
+- New llamora-notify pi extension: desktop notification + terminal
+  progress bar (ConEmu OSC 9;4) when the agent settles; per-user config
+  at ~/.pi/agent/llamora-notify.json. Packaged and auto-synced to every
+  user by pi-config-sync
+- Improvements to llamora-delegate pi extension
+- New opencv-video-scan skill (fast CPU frame scanning with OpenCV);
+  add python3-opencv, python3-numpy, opencv-data Requires
+- Add kde-connect and ydotool Requires
+- llamora-postinstall: flip ShowInHistory to true for the
+  [Applications][@other] section of /etc/xdg/plasmanotifyrc so
+  notifications from applications without their own configuration
+  appear in the notification history by default
+- pi-config-sync: merge the existing settings.json under the generated
+  config instead of overwriting it, so keys pi maintains at runtime
+  (e.g. lastChangelogVersion) survive an update
+- ksystemstats-llamacpp: query /slots and /metrics with autoload=false
+  so polling never triggers --models-autoload for an unloaded GGUF
+
 * Mon Dec 28 2026 - 0.2.9
 - Combine the pi agent launch modes into a single pi.desktop using
   Desktop Actions (read-only, sudo, sudo-read-only)

@@ -152,22 +152,50 @@ def load_context():
     }
 
 
-def write_config(path, data):
-    """Write ``data`` as JSON to ``path`` only if it differs from what's there.
+def _merge_configs(existing, desired):
+    """Recursively merge ``desired`` over ``existing`` (``existing`` untouched).
 
-    Compares the parsed dict against the new dict rather than the raw text, so a
-    reordering or whitespace difference in an already-equivalent file does not
-    trigger a needless write (and SSD churn). This only skips a write when the
-    existing content is valid JSON and structurally identical; anything else
-    (missing file, malformed JSON) falls through to a rewrite. Returns True when
-    a write happened, False when the file already matched.
+    Dicts are merged key-by-key so keys pi maintains at runtime — e.g.
+    ``lastChangelogVersion``, ``extensionChangelogVersions`` — survive an
+    update instead of being clobbered. Lists and scalars from ``desired``
+    replace the existing value wholesale (pi's model lists are fully
+    regenerated each sync anyway).
     """
+    if not isinstance(existing, dict) or not isinstance(desired, dict):
+        return desired
+    merged = dict(existing)
+    for key, value in desired.items():
+        if key in merged:
+            merged[key] = _merge_configs(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def write_config(path, data):
+    """Write ``data`` as JSON to ``path`` only if the merge changes anything.
+
+    The existing file (if valid JSON) is merged under ``data`` first, so
+    fields pi owns at runtime are preserved and only our managed keys are
+    forced. The merged result is then compared structurally against the
+    existing content, so a reordering or whitespace difference in an
+    already-equivalent file does not trigger a needless write (and SSD
+    churn). Anything that is not valid existing JSON (missing file, malformed
+    JSON) falls through to a plain write of ``data``. Returns True when a
+    write happened, False when the file already matched.
+    """
+    existing = None
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            if json.load(handle) == data:
-                return False
+            existing = json.load(handle)
     except (OSError, ValueError):
-        pass
+        existing = None
+
+    if existing is not None:
+        data = _merge_configs(existing, data)
+        if existing == data:
+            return False
+
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(data, handle, indent=2)
@@ -237,7 +265,10 @@ def build_configs(ctx):
     }
 
     settings = {
-        "lastChangelogVersion": "1.9.1",
+        # NOTE: no lastChangelogVersion / extensionChangelogVersions here —
+        # pi maintains those at runtime and write_config merges over the
+        # existing file, so they are preserved instead of being clobbered
+        # (or pinned to a stale value) on every sync.
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
         "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+delegate"],
@@ -270,7 +301,6 @@ def build_configs(ctx):
     caffeinate = {
         "mode": "sleep",
         "quiet": False,
-        "updatedAt": 1796980034781
     }
 
     return {

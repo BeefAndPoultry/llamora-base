@@ -1,68 +1,162 @@
 import { Type } from "@sinclair/typebox";
-import type { DelegateParams } from "./types.ts";
+import type { DelegateConfig } from "./types.ts";
+import { MAX_BATCH_TASKS } from "./types.ts";
 
 /**
  * The delegate tool's definition surface: the tool description, the parameter
  * schema, and the child-prompt construction live together because they are
  * all "how the tool presents itself" — tuned in lockstep (e.g. the read_only
- * parameter, the description's push to use it, and the sandbox note).
+ * parameter, whose description carries the read-only push, and the sandbox
+ * note).
  */
 
 /**
- * Tool description shown to the model. Deliberately pushes delegation hard:
- * parents default to doing work themselves, so the text calls out read-only
- * research/inspection tasks as ideal delegate candidates.
+ * The tool description is assembled from fragments so that every config
+ * toggle can drop its own piece without leaving a mention behind: disabled
+ * features are never referenced anywhere in the text, keeping the system
+ * prompt lean. Deliberately pushes delegation hard: parents default to doing
+ * work themselves, so the text calls out read-only research/inspection tasks
+ * as ideal delegate candidates, explains the honest payoff (children run in
+ * their own context and return only their final report, so raw material stays
+ * out of the main context), names the classic rationalization ("I need to see
+ * it myself to make the call") with the split-and-delegate recipe that
+ * answers it, and ties the threshold to output volume (diffs, logs) so a
+ * single bulky command counts as a delegate task too. The push is honest
+ * mechanics, not hype: no identity or capability claims the code cannot back
+ * up (no "orchestrator" role, no "smarter model", no parallel-execution
+ * promise — the delegate lock serializes children, the local model server is
+ * single-slot). The closing frames the parent's context as a budget that
+ * reading inline spends, so the parent trades raw material for the decisions
+ * and momentum it actually wants — a tradeoff, not just a list of noble
+ * activities.
  */
-export const DELEGATE_DESCRIPTION =
-    "Delegate a focused, self-contained task to a child agent (subagent) that runs hands-free and returns only its final response. Prefer delegating over doing the work yourself whenever a task is separable — this keeps the main context lean and lets the parent focus on planning and synthesis. Small is fine: if you are about to read more than one file, run more than one search, or trace logic across a few modules to answer a question, that is a delegate task — 'it's just a quick look' is the classic case for handing off, not doing inline. In particular, research, investigation, code/file reading, verification, and other read-only work are IDEAL delegate candidates: pass read_only: true for anything that must not modify files. Read-only children are cheap and safe, and using them liberally is explicitly encouraged — do not hesitate to hand off inspection work instead of grepping/reading it all in the parent. Do not overthink before delegating, the subagent will figure it out.";
+
+/** First sentence, batching-aware ("one or more" vs. a single task). */
+const PREAMBLE_BATCH =
+    "Delegate one or more focused, self-contained tasks to a child agent (subagent) that runs hands-free and returns only its final response.";
+const PREAMBLE_SINGLE =
+    "Delegate a focused, self-contained task to a child agent (subagent) that runs hands-free and returns only its final response.";
+
+/** The always-present body of the description. */
+const DELEGATE_CORE =
+    " Prefer delegating over doing work yourself: children run in their own context and return only their final report, so the raw material stays out of your main context. Small is fine: if you are about to read more than one file, do a search, trace logic across a few modules, or pull output that would fill more than a screen (diffs, logs, command output), THAT IS A DELEGATE TASK — 'it's just a quick look' is the classic case for handing off, not doing inline. If you catch yourself thinking 'I need to see it myself to make the call' — that is exactly when to delegate: split the work into areas, send one child per area, and synthesize their findings. In particular, research, investigation, code/file reading, verification, review, and other read-only work are IDEAL delegate candidates.";
 
 /**
- * Same description for a read-only parent (launched with --exclude-tools
- * write,edit or --no-tools). The read_only parameter is dropped from the schema
- * in that case — the child is always read-only anyway — so this variant must
- * not mention it; instead it states that children run read-only by default.
+ * The read-only clause, kept only for the one state that genuinely needs a
+ * mention in the tool description: config.read_only off with
+ * read_only_default on — children are always sandboxed, so the description
+ * states that. It never mentions the absent parameter: the agent doesn't
+ * need to be told about parameters that don't exist. Every other state
+ * leaves the read-only guidance to the read_only parameter description
+ * (or, when the parameter is absent, to silence: a read-only parent just
+ * gets no mention).
  */
-export const DELEGATE_DESCRIPTION_READONLY =
-    "Delegate a focused, self-contained task to a child agent (subagent) that runs hands-free and returns only its final response. Prefer delegating over doing the work yourself whenever a task is separable — this keeps the main context lean and lets the parent focus on planning and synthesis. Small is fine: if you are about to read more than one file, run more than one search, or trace logic across a few modules to answer a question, that is a delegate task — 'it's just a quick look' is the classic case for handing off, not doing inline. In particular, research, investigation, code/file reading, verification, and other read-only work are IDEAL delegate candidates: this session already runs without write/edit tools, so delegated children run read-only by default — there is no read_only parameter to pass, and you cannot request a writable child. Do not hesitate to hand off inspection work instead of grepping/reading it all in the parent. Do not overthink before delegating, the subagent will figure it out.";
+const READONLY_CLAUSE_CONFIG_FORCED =
+    " Delegated children always run in a read-only sandbox. Do not hesitate to hand off inspection work instead of grepping/reading/reviewing it all yourself.";
+
+const DELEGATE_CLOSING = " Do not overthink before delegating, the subagent will figure it out. ALWAYS use the delegate tool when possible: your context is a budget that reading inline spends for the rest of the session, so spend it on decisions and driving the work forward instead of on holding raw material. Delegation is what keeps the raw material out of your budget.";
 
 /**
- * Parameter schema for the delegate tool.
+ * Builds the tool description for the given config.
  *
- * read_only is only included when the parent process still has write/edit:
- * a read-only parent (launched with --exclude-tools write,edit or --no-tools,
- * e.g. the pi-readonly desktop launcher) has nothing to sandbox the child
- * against, so the parameter is dropped from the schema entirely.
+ * Disabled features are simply never mentioned: the tool definition stays
+ * lean, and the agent has no reason to be aware of capabilities it cannot
+ * use. (The config is taken in full so future toggles can shape the
+ * description without another signature change.) The read-only guidance
+ * lives in the read_only parameter description; the only description-level
+ * clause is the config-forced one (children always sandboxed).
  */
-export function buildDelegateParameters(includeReadOnly: boolean) {
-    return Type.Object({
-        task: Type.String({
-            description:
-                "Clear, self-contained instructions for what the delegated agent should accomplish and report back. The child cannot see this conversation unless fork: true, so include every file path, constraint, and detail the child needs.",
-        }),
-        fork: Type.Optional(
+export function buildDelegateDescription(config: DelegateConfig): string {
+    const readOnlyClause = !config.read_only && config.read_only_default ? READONLY_CLAUSE_CONFIG_FORCED : "";
+    const preamble = config.batching ? PREAMBLE_BATCH : PREAMBLE_SINGLE;
+
+    return (
+        preamble +
+        DELEGATE_CORE +
+        readOnlyClause +
+        DELEGATE_CLOSING
+    );
+}
+
+/**
+ * Parameter schema for the delegate tool. Every toggle drops its parameter
+ * from the schema entirely (and nothing in the definition references it):
+ *
+ * - task is an array only while batching is enabled; otherwise it is a plain
+ *   string.
+ * - fork only when config.fork.
+ * - chain only while both batching and config.chain are enabled (chain
+ *   without batching has no meaning).
+ * - context only when config.context (the description adapts to batching
+ *   on/off).
+ * - read_only only when the parent process still has write/edit AND
+ *   config.read_only: a read-only parent (launched with --exclude-tools
+ *   write,edit or --no-tools, e.g. the pi-readonly desktop launcher) has
+ *   nothing to sandbox the child against, and a disabled read_only feature
+ *   lets read_only_default decide instead.
+ */
+export function buildDelegateParameters(includeReadOnly: boolean, config: DelegateConfig) {
+    const taskItemDescription =
+        "Clear, self-contained instructions for what the delegated agent should accomplish and report back.";
+    const properties: Record<string, any> = {};
+
+    if (config.batching) {
+        properties.task = Type.Array(
+            Type.String({ description: taskItemDescription }),
+            {
+                minItems: 1,
+                maxItems: MAX_BATCH_TASKS,
+                description: config.context
+                    ? "One task, or several independent tasks sharing the same context — pass them all in one call as an array; they run one after another and every result comes back together, so the shared context is written once instead of repeated per call. A bare string is accepted for a single task."
+                    : "One task, or several independent tasks — pass them all in one call as an array; they run one after another and every result comes back together. A bare string is accepted for a single task.",
+            }
+        );
+    } else {
+        properties.task = Type.String({ description: taskItemDescription });
+    }
+
+    if (config.fork) {
+        properties.fork = Type.Optional(
             Type.Boolean({
                 default: false,
                 description:
                     "True to fork the current conversation branch to the child; false (default) to start with a fresh, empty context.",
             })
-        ),
-        context: Type.Optional(
-            Type.String({
-                description: "Optional extra constraints, file paths, or focus notes for the delegate.",
+        );
+    }
+
+    if (config.batching && config.chain) {
+        properties.chain = Type.Optional(
+            Type.Boolean({
+                default: false,
+                description:
+                    "Chain mode for multi-task batches: when true, tasks run sequentially and each task after the first receives the final response of the immediately preceding task in its prompt, so later tasks can build on earlier results (a relay). Only meaningful with an array of tasks; ignored for a single task. If the preceding task failed there is no response to pass, and the batch continues.",
             })
-        ),
-        ...(includeReadOnly
-            ? {
-                  read_only: Type.Optional(
-                      Type.Boolean({
-                          default: false,
-                          description:
-                              "True to run the child in a bubblewrap sandbox with the filesystem mounted read-only (only ~/.pi and /tmp writable). Use this LIBERALLY for any inspection, research, analysis, or verification task that must not modify anything — reading code, grepping, checking docs, verifying behavior, summarizing files. Read-only children are cheap and safe; preferring them over doing the work in the parent context is explicitly encouraged.",
-                      })
-                  ),
-              }
-            : {}),
-    });
+        );
+    }
+
+    if (config.context) {
+        properties.context = Type.Optional(
+            Type.String({
+                description: config.batching
+                    ? "Optional general instructions, extra constraints, file paths, or focus notes for the delegate. Efficiently shared for all tasks in this call."
+                    : "Optional general instructions, extra constraints, file paths, or focus notes for the delegate.",
+            })
+        );
+    }
+
+    if (includeReadOnly && config.read_only) {
+        properties.read_only = Type.Optional(
+            Type.Boolean({
+                default: config.read_only_default,
+                description: config.read_only_default
+                    ? "True to run the child in a bubblewrap sandbox with the filesystem mounted read-only (only ~/.pi and /tmp writable). Children are read-only by default — pass false only when the child truly needs to write files. Do not hesitate to hand off inspection work instead of grepping/reading it all in the parent."
+                    : "True to run the child in a bubblewrap sandbox with the filesystem mounted read-only (only ~/.pi and /tmp writable). Use this LIBERALLY for any inspection, research, analysis, or verification task that must not modify anything — reading code, grepping, checking docs, verifying behavior, summarizing files. Read-only children are cheap and safe — do not hesitate to hand off inspection work instead of grepping/reading it all in the parent.",
+            })
+        );
+    }
+
+    return Type.Object(properties);
 }
 
 /**
@@ -103,7 +197,7 @@ export function readonlyNote(excludeTools: boolean): string {
 }
 
 /**
- * Builds the child prompt from the delegate task and optional extra context. A
+ * Builds the child prompt from one task and the optional shared extra context. A
  * subagent blurb is always prepended. When `inherit` is true the child inherits
  * the parent's context (and the delegate tool), so an additional notice is
  * prepended telling it not to delegate further.
@@ -111,11 +205,17 @@ export function readonlyNote(excludeTools: boolean): string {
  * `excludeTools` mirrors the child's actual toolset (see buildChildSpawnPlan):
  * write/edit are dropped for fresh read-only children and for forks of a
  * read-only parent, so the sandbox note is worded to match.
+ *
+ * `chainedResults` is set in chain mode for every task after the first: the
+ * final response of the immediately preceding task in the chain, appended
+ * after the shared context so the child can build on it.
  */
-export function buildPrompt(params: DelegateParams, inherit: boolean, readOnly: boolean, excludeTools: boolean): string {
-    const body = params.context
-    ? `${params.task}\n\nAdditional context:\n${params.context}`
-    : params.task;
+export function buildPrompt(task: string, context: string | undefined, inherit: boolean, readOnly: boolean, excludeTools: boolean, chainedResults?: string): string {
+    let body = task;
+    if (context) body += `\n\nAdditional context:\n${context}`;
+    if (chainedResults) {
+        body += `\n\nResponse of the preceding task in this chained run (use it as input where relevant — your task builds on it):\n${chainedResults}`;
+    }
     const withBlurb = `${SUBAGENT_BLURB}\n\n${body}`;
     const withReadOnly = readOnly ? `${readonlyNote(excludeTools)}\n\n${withBlurb}` : withBlurb;
     return inherit ? `${SUBAGENT_CHILD_NOTICE}\n\n${withReadOnly}` : withReadOnly;

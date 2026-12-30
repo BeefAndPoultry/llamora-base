@@ -129,3 +129,15 @@ ppt-to-md.py /path/to/deck.odp [/tmp/deck.md]
   with open("/tmp/event.ics", "wb") as f:
       f.write("\r\n".join(lines).encode("utf-8"))
   ```
+
+---
+
+## Delegating Work
+
+Use the `delegate` tool for office-file work that is bulky, batched, or must not touch the main context:
+
+- **Batch conversion:** one `delegate` call with an ARRAY of tasks — each task runs one `scripts/doc-to-md.sh` or `scripts/ppt-to-md.py` invocation on a different file (pass the absolute path per file), and only the final summaries return.
+- **Read-only inspection of unfamiliar files:** delegate with `read_only: true` to run `scripts/import-sheet.py` + `sqlite3` schema queries on `.xlsx`/`.ods`, or `unzip -l`/`unzip -p ... 'ppt/slides/slide*.xml' | grep -c '<a:t>'` checks on `.docx`/`.pptx`, so nothing writes outside `/tmp` and `~/.pi`.
+- **Keep dumps out of context:** have the child write full cell dumps/extracted Markdown to `/tmp/<name>.db` or `/tmp/<name>.md` and return only findings (sheet names, row counts, column types, anomalies) — never paste the raw extraction into the main session.
+- **Multi-file .ics/.vcf triage:** batch one task per file with the unfold-and-`grep` commands above; the child reports matching SUMMARY/DTSTART/attendee lines instead of loading raw folded files.
+- **Long soffice conversions:** delegate `soffice --headless --convert-to pdf` runs (unique `-env:UserInstallation=file:///tmp/lo_ppt_$$`) so slow conversions don't block or bloat the parent session.

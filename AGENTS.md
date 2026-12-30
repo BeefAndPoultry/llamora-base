@@ -113,9 +113,21 @@ fi
 3. **Dispatch**: checks `/var/lib/llamora/.initialized` marker:
    - **First install**: runs `llamora-firstinstall.sh`, then writes the marker.
    - **Subsequent installs**: runs `llamora-update.sh`.
-4. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after**
+4. **Enable llama-server** (every install/update): enables the unit and restarts
+   it (skipped when `llama-cpp` is absent).
+5. **Sync pi configs** (every install/update): runs `pi-config-sync.py` **after**
    dispatch so `models.ini` is up-to-date (updated by `llama-server.service` on first
    install or restart on update).
+6. **KDE-AI-Chat widget** (every install/update): runs `kde-aichat-install.py`
+   (best-effort).
+7. **Notification-history default** (every install/update): flips
+   `ShowInHistory` to `true` for the `[Applications][@other]` section of
+   `/etc/xdg/plasmanotifyrc` so notifications from applications without their
+   own configuration appear in the notification history by default
+   (plasma-workspace ships it as `false`). The file is owned by
+   plasma-workspace (not `%config`), so the hook re-applies the setting on
+   every llamora-base install/update; a plasma-workspace upgrade in between
+   can reset it until the next llamora-base upgrade.
 
 A failing first-install does **not** write the marker, so setup is retried on a
 later package install; a failing update hook fails the transaction.
