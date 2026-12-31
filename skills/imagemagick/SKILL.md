@@ -1,6 +1,6 @@
 ---
 name: imagemagick
-description: Inspect, convert, resize, crop, compress, strip metadata, composite, build collages, annotate, and batch-process images using ImageMagick 7 (magick) on Fedora.
+description: Inspect, convert, resize, crop, composite, annotate, and batch-process images with ImageMagick (magick) on Fedora.
 ---
 
 # ImageMagick 7 Image Processing
@@ -125,3 +125,13 @@ magick mogrify -path out -format webp -auto-orient -strip -resize "1600x1600>" -
 3. **Flatten transparency for JPEG:** Remove alpha with `-background <color> -alpha remove -alpha off` before writing `.jpg` files so transparent regions do not turn black.
 4. **Reset canvas after crops and trims:** Append `+repage` after `-crop` or `-trim` so stale virtual page offsets do not break PNG/WebP layout.
 5. **Respect policy limits on huge files or PDFs:** Check `magick -list policy` if ImageMagick rejects a large canvas or restricted coder (such as PDF/PostScript); prefer `pdftoppm` when rasterizing PDF pages.
+
+## Delegating Work
+
+The pi `delegate` tool runs self-contained subtasks in a child agent and returns only its final response. Use it to keep bulky `magick` output — verbose `identify` dumps, per-file conversion logs — out of the main session's context, which reduces compactions and keeps the session focused. A single call takes an array of tasks, and `read_only: true` sandboxes the child (only `~/.pi` and `/tmp` writable).
+
+- **Batch conversions:** send one array of `delegate` tasks — e.g. "run `magick mogrify -path /tmp/webp-out -format webp -quality 82 ...` on <dir>", then "compress <dir>/*.jpg to <85 quality into /tmp" — and have the child return a short per-file summary instead of every command's full log.
+- **Grid layout experiments:** delegate each candidate layout as its own task ("build a 3x2 collage of <paths> with `bash scripts/make-collage.sh -t 3x2 -r -30 -o /tmp/tilted.png ...`") so several montage/scatter variants are compared without cluttering context.
+- **Read-only inspection:** with `read_only: true`, have children run `magick identify -format ...` / `-verbose` over many files, or pixel-level checks (e.g. `-crop` + `-format "%[fx:...]"`, histogram/trim probes), writing any scratch output to `/tmp` only.
+- **Verbose output on big batches:** delegate `identify -verbose` over large batches or other chatty operations (large AVIF encodes, huge-canvas composites) so their verbose output stays in the child and only a summary comes back.
+- Children can't see the conversation: include every absolute path, target format, and size threshold in each task's text.

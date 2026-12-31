@@ -65,7 +65,7 @@ def get_server_info():
 
     # Try to read the model ID from models.ini (the active preset section).
     model_id = None
-    models_ini = Path("/var/lib/llama-cpp/models.ini")
+    models_ini = Path("/var/lib/llamora/models.ini")
     if models_ini.exists():
         try:
             import configparser

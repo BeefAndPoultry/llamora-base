@@ -16,6 +16,9 @@ For routine file edits in the home directory, run directly.
 To alert the user immediately, use notify-send with -a "Llamora" as the app name.
 Add args as appropriate (-u critical for urgent/persistent, -t for timeout, -A for clickable actions).
 
+Use venv for python work that needs pip modules.
+Even if the system does not have pip installed, venv will have pip from the python pip wheel.
+
 When you learn something important about the system or the user (hardware specs,
 preferences, quirks, etc.), append a brief note to ~/.pi/agent/AGENTS.md.
 Keep entries short — one line each. This file speeds up future runs by preserving

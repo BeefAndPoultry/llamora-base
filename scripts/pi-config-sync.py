@@ -16,7 +16,7 @@ is picked up):
 
 * the API key comes from ``/etc/llama-cpp/apikey`` (generated at first boot);
 * the host/port come from ``/etc/sysconfig/llama-server``;
-* the model id and context size come from ``/var/lib/llama-cpp/models.ini``,
+* the model id and context size come from ``/var/lib/llamora/models.ini``,
   the per-hardware preset written by ``llama-cpp-populate-models.py``.
 
 It is deliberately defensive: any missing source file, missing pi install, or
@@ -43,7 +43,7 @@ PORT_DEFAULT = 9931
 
 API_KEY_PATH = "/etc/llama-cpp/apikey"
 SERVICES_CONFIG_PATH = "/etc/sysconfig/llama-server"
-MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
+MODELS_INI_PATH = "/var/lib/llamora/models.ini"
 
 # Templates shipped alongside the package; the RPM installs them to
 # /etc/skel/.pi/agent/ (the skeleton home). pi-config-sync.py reads them from
@@ -53,6 +53,14 @@ MODELS_INI_PATH = "/var/lib/llama-cpp/models.ini"
 APPEND_SYSTEM_PATH = "/etc/skel/.pi/agent/APPEND_SYSTEM.md"
 SKILLS_DIR_PATH = "/etc/skel/.pi/agent/skills"
 EXTENSIONS_DIR_PATH = "/etc/skel/.pi/agent/extensions"
+
+# Legacy delegate extension artifacts shipped by older llamora-base versions:
+# first as a single extensions/delegate.ts file, then as an extensions/delegate/
+# folder. The extension is now shipped as extensions/llamora-delegate/. Because
+# _sync_tree only adds/overwrites and never deletes, the old copies would linger
+# in the user's extensions dir and pi would keep loading them alongside the new
+# one (two delegate tools); they are removed on every sync instead.
+LEGACY_EXTENSION_PATHS = ("delegate.ts", "delegate")
 
 
 def parse_args(argv):
@@ -144,27 +152,70 @@ def load_context():
     }
 
 
-def write_config(path, data):
-    """Write ``data`` as JSON to ``path`` only if it differs from what's there.
+def _merge_configs(existing, desired):
+    """Recursively merge ``desired`` over ``existing`` (``existing`` untouched).
 
-    Compares the parsed dict against the new dict rather than the raw text, so a
-    reordering or whitespace difference in an already-equivalent file does not
-    trigger a needless write (and SSD churn). This only skips a write when the
-    existing content is valid JSON and structurally identical; anything else
-    (missing file, malformed JSON) falls through to a rewrite. Returns True when
-    a write happened, False when the file already matched.
+    Dicts are merged key-by-key so keys pi maintains at runtime — e.g.
+    ``lastChangelogVersion``, ``extensionChangelogVersions`` — survive an
+    update instead of being clobbered. Lists and scalars from ``desired``
+    replace the existing value wholesale (pi's model lists are fully
+    regenerated each sync anyway).
     """
+    if not isinstance(existing, dict) or not isinstance(desired, dict):
+        return desired
+    merged = dict(existing)
+    for key, value in desired.items():
+        if key in merged:
+            merged[key] = _merge_configs(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def write_config(path, data):
+    """Write ``data`` as JSON to ``path`` only if the merge changes anything.
+
+    The existing file (if valid JSON) is merged under ``data`` first, so
+    fields pi owns at runtime are preserved and only our managed keys are
+    forced. The merged result is then compared structurally against the
+    existing content, so a reordering or whitespace difference in an
+    already-equivalent file does not trigger a needless write (and SSD
+    churn). Anything that is not valid existing JSON (missing file, malformed
+    JSON) falls through to a plain write of ``data``. Returns True when a
+    write happened, False when the file already matched.
+    """
+    existing = None
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            if json.load(handle) == data:
-                return False
+            existing = json.load(handle)
     except (OSError, ValueError):
-        pass
+        existing = None
+
+    if existing is not None:
+        data = _merge_configs(existing, data)
+        if existing == data:
+            return False
+
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(data, handle, indent=2)
         handle.write("\n")
     return True
+
+
+def compaction_tokens(context_window):
+    """Return (reserve_tokens, keep_recent_tokens) scaled to the context window.
+
+    The pi defaults (reserveTokens=keepRecentTokens=16384) are tuned for large
+    context windows; on models with a small window they eat too much of the
+    usable context. 16384 is exactly a quarter of the 65536-window default, so
+    we scale proportionally (ctx // 4) for windows below that, capped at 16384
+    and floored at 256 so tiny windows still leave room for a compaction round
+    without exceeding the window itself. For context_window >= 65536 the
+    values are unchanged (16384).
+    """
+    scaled = max(256, min(16384, context_window // 4))
+    return scaled, scaled
 
 
 def build_configs(ctx):
@@ -190,6 +241,9 @@ def build_configs(ctx):
     # Catalog: providers is keyed by provider id (an object, not a list), and
     # each provider's models is a list of model objects. Only the model id,
     # display name and the live context window matter here; pi fills the rest.
+    reserve_tokens, keep_recent_tokens = compaction_tokens(context_window)
+
+    modalities = ["text"] if model_id in ("lfm3-1.7b", "minicpm5-15b") else ["text", "image"] # TODO: smarter detection, why doesn't pi do this itself when it fills in models-store.json?
     models = {
         "providers": {
             PROVIDER: {
@@ -203,7 +257,7 @@ def build_configs(ctx):
                         "reasoning": True,
                         "contextWindow": context_window,
                         #"maxTokens": max(256, context_window // 16),
-                        #"input": ["text", "image"],
+                        "input": modalities,
                     }
                 ],
             }
@@ -211,28 +265,31 @@ def build_configs(ctx):
     }
 
     settings = {
-        "lastChangelogVersion": "1.9.1",
+        # NOTE: no lastChangelogVersion / extensionChangelogVersions here —
+        # pi maintains those at runtime and write_config merges over the
+        # existing file, so they are preserved instead of being clobbered
+        # (or pinned to a stale value) on every sync.
         "httpIdleTimeoutMs": 0,
         "extensions": ["+builtin:llama.cpp"],
-        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+skill_manage", "+delegate"],
+        "defaultTools": ["+grep", "+find", "+ls", "+tuck_recall", "+delegate"],
         "defaultProvider": PROVIDER,
         "defaultModel": model_id,
         "defaultThinkingLevel": DEFAULT_THINKING_LEVEL,
         "hideThinkingBlock": True, # maybe depending on computer speed
         "collapseChangelog": True,
         "images": {
-            "autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails
+            "autoResize": False # TODO: remove this when https://github.com/craft-ai-agents/craft-agents-oss/issues/979 is fixed, but pasting images still fails, maybe need to npm install -g @silvia-odwyer/photon-node@0.3.4
         },
         "compaction": {
             "enabled": True,
-            "reserveTokens": 16384,
-            "keepRecentTokens": int((context_window-16384) * 0.4), # default of 20,000 is normally too high but we're using pi-tuck now
+            "reserveTokens": reserve_tokens,
+            "keepRecentTokens": keep_recent_tokens, # default is 20,000 but that compacted too often, except we're using pi-tuck now
         },
         "radiusIntroShown": True, # hide the advertisement
         "packages": [
             "npm:pi-tuck",
             "npm:@narumitw/pi-caffeinate",
-            "npm:@bacnh85/pi-selfskills",
+            #"npm:@bacnh85/pi-selfskills",
         ],
     }
 
@@ -244,7 +301,6 @@ def build_configs(ctx):
     caffeinate = {
         "mode": "sleep",
         "quiet": False,
-        "updatedAt": 1796980034781
     }
 
     return {
@@ -419,6 +475,34 @@ def _sync_user_skills(agent_dir):
         return False
 
 
+def _remove_legacy_extensions(dst):
+    """Remove legacy delegate extension artifacts from ``dst``.
+
+    Deletes ``dst/delegate.ts`` and the ``dst/delegate/`` folder left behind by
+    older llamora-base releases (the extension is now ``llamora-delegate``).
+    Best-effort: missing entries are skipped and errors are swallowed, so sync
+    stays resilient. Returns True when at least one entry was removed.
+    """
+    removed = False
+    for name in LEGACY_EXTENSION_PATHS:
+        path = os.path.join(dst, name)
+        try:
+            if os.path.islink(path):
+                # Symlinks (including dangling ones) are removed, never followed.
+                os.remove(path)
+                removed = True
+            elif os.path.isdir(path):
+                import shutil
+                shutil.rmtree(path)
+                removed = True
+            elif os.path.lexists(path):
+                os.remove(path)
+                removed = True
+        except OSError:
+            pass
+    return removed
+
+
 def _sync_user_extensions(agent_dir):
     """Copy the packaged extensions from EXTENSIONS_DIR_PATH into the user's
     extensions dir.
@@ -426,14 +510,18 @@ def _sync_user_extensions(agent_dir):
     Same policy as skills: missing files are added, and existing files whose
     contents differ from the packaged version are overwritten so template
     changes propagate on upgrade (a local edit to a packaged file is replaced);
-    files that already match are left untouched. Returns True when at least one
-    file was created or overwritten. Never fails — any error is swallowed so
-    sync_home stays resilient.
+    files that already match are left untouched. Legacy delegate extension
+    artifacts from older llamora-base versions (``delegate.ts``, ``delegate/``)
+    are removed first — _sync_tree never deletes, and pi would otherwise keep
+    loading the stale copies next to ``llamora-delegate``. Returns True when at
+    least one file was created or overwritten or a legacy entry was removed.
+    Never fails — any error is swallowed so sync_home stays resilient.
     """
     dst = os.path.join(agent_dir, "extensions")
     try:
         os.makedirs(dst, exist_ok=True)
-        return _sync_tree(EXTENSIONS_DIR_PATH, dst)
+        removed = _remove_legacy_extensions(dst)
+        return _sync_tree(EXTENSIONS_DIR_PATH, dst) or removed
     except OSError:
         return False
 

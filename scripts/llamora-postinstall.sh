@@ -12,6 +12,8 @@
 #   - Ensuring the API key exists (generates it if missing) [before dispatch]
 #   - Running pi-config-sync to reconcile user configs with the live stack [after dispatch]
 #     (must run after firstinstall/update so models.ini is up-to-date)
+#   - Flipping the plasma-workspace notification-history default for
+#     unconfigured applications ([Applications][@other] ShowInHistory=true)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -109,6 +111,84 @@ seed_models_override() {
     fi
 }
 
+# Show notifications from applications that have no per-app configuration in
+# the notification history by default. plasma-workspace ships
+# /etc/xdg/plasmanotifyrc with ShowInHistory=false for the catch-all
+# [Applications][@other] section; flip it to true. Idempotent and best-effort:
+# the file is owned by plasma-workspace (not marked %config), so a
+# plasma-workspace upgrade can reset it — this hook re-applies the setting on
+# every llamora-base install/update.
+set_notify_history_default() {
+    local conf="/etc/xdg/plasmanotifyrc"
+
+    if [ ! -f "${conf}" ]; then
+        log "${conf} not present; skipping notification-history default."
+        return 0
+    fi
+
+    local tmp
+    tmp="$(mktemp)"
+
+    if ! awk '
+        function flush_other() {
+            # Section ended without a ShowInHistory key: add one.
+            if (in_other && !have_key) print "ShowInHistory=true"
+        }
+        /^\[Applications\]\[@other\][[:space:]]*$/ {
+            flush_other(); in_other = 1; have_sec = 1; have_key = 0; print; next
+        }
+        /^\[/ {
+            flush_other(); in_other = 0; print; next
+        }
+        in_other && /^[[:space:]]*ShowInHistory[[:space:]]*=/ {
+            have_key = 1
+            if ($0 ~ /^[[:space:]]*ShowInHistory[[:space:]]*=[[:space:]]*true[[:space:]]*$/) {
+                print
+            } else {
+                sub(/=.*/, "=true")
+                print
+            }
+            next
+        }
+        { print }
+        END {
+            flush_other()
+            if (!have_sec) {
+                print ""
+                print "# Llamora: show notifications from applications that have no"
+                print "# per-app configuration in the notification history by default"
+                print "[Applications][@other]"
+                print "ShowInHistory=true"
+            }
+        }
+    ' "${conf}" > "${tmp}"; then
+        log "Could not process ${conf}; continuing."
+        rm -f "${tmp}"
+        return 0
+    fi
+
+    if [ ! -s "${tmp}" ]; then
+        log "${conf} processed empty; leaving it untouched."
+        rm -f "${tmp}"
+        return 0
+    fi
+
+    if cmp -s "${conf}" "${tmp}"; then
+        log "${conf}: ShowInHistory is already true for [Applications][@other]."
+        rm -f "${tmp}"
+        return 0
+    fi
+
+    # Write through the existing inode so ownership/mode are preserved.
+    if cat "${tmp}" > "${conf}"; then
+        chmod 0644 "${conf}"
+        log "Set ShowInHistory=true for [Applications][@other] in ${conf}."
+    else
+        log "Could not update ${conf}; continuing."
+    fi
+    rm -f "${tmp}"
+}
+
 # Enable and restart the llama.cpp inference server. Idempotent:
 # - If the llama-cpp package is installed, always enable the unit (so a
 #   previously masked/disabled unit gets re-enabled), then daemon-reload and
@@ -204,6 +284,11 @@ main() {
 
     # Common task: install and configure the KDE-AI-Chat widget
     python3 "${SCRIPT_DIR}/kde-aichat-install.py" || log "KDE-AI-Chat widget setup skipped; continuing." >&2
+
+    # Common task: make unconfigured applications' notifications appear in the
+    # notification history by default (plasma-workspace ships ShowInHistory=false
+    # for the [Applications][@other] catch-all; flip it to true).
+    set_notify_history_default
 
     log "Post-install/update processing complete"
 }

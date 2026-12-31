@@ -1,6 +1,6 @@
 ---
 name: tts-and-stt
-description: Convert speech to text (transcribe audio files or microphone input) and text to speech (generate audio files or speak aloud) using local Linux CLI tools (whisper-cpp, piper-tts, espeak-ng, ffmpeg) on Fedora. Use when the user asks to transcribe audio, record voice notes, read text aloud, or generate spoken audio files.
+description: Convert speech to text or text to speech with local tools (whisper-cpp, piper-tts, espeak-ng, ffmpeg). Use when transcribing audio, recording voice notes, reading text aloud, or generating spoken audio.
 ---
 
 # Linux Speech-to-Text (STT) & Text-to-Speech (TTS)
@@ -110,3 +110,12 @@ espeak-ng "Task completed."
 - **Piper Collision:** Never confuse Fedora's `piper` DNF package (gaming mouse GUI) with `piper-tts` (installed via `pipx` or `python3-piper-tts`). Ensure `~/.local/bin` is in `$PATH` when calling `piper`.
 - **Clean Up:** Remove temporary files in `/tmp/` after returning transcriptions or delivering generated `.wav` paths to the user.
 - **Sample Rate Mismatch:** If `piper --output-raw` audio sounds pitched down/slow or sped up, check the `.onnx.json` file for `"sample_rate"` (medium models use `22050`; low models use `16000`) and adjust `aplay -r` accordingly.
+
+## Delegating Work
+The pi harness's `delegate` tool runs subtasks in child agents and returns only their final response. Use it to keep bulky audio-processing output — verbose transcription progress/timings, per-segment piper logs — out of the main session's context, which reduces compactions and keeps the session focused. Good fits for this skill:
+
+- **Transcriptions:** delegate each `whisper-cli` run as its own task, passing the full command line including model path (`~/.local/share/models/ggml-base.en.bin`), input WAV path, and output file path — whisper's verbose progress/timings never enter the main context, only the finished transcript path or text.
+- **Batch TTS over many segments:** pass an **array** of tasks to a single `delegate` call — one per text segment — each task running `piper -m ~/.local/share/models/en_US-lessac-medium.onnx -i <file> --output_file /tmp/seg_N.wav`; the child returns the list of output paths instead of every segment's full log.
+- **Inspect before choosing a pipeline:** use `delegate` with `read_only: true` to run `ffprobe` on candidate audio/video files (duration, codec, sample rate) — read-only means nothing can be modified while deciding whether to convert via `ffmpeg`, which model tier fits, or whether espeak-ng would suffice.
+- **Verify transcription integrity:** delegate the post-check (comparing the last transcript timestamp against `ffprobe -v error -show_entries format=duration -of csv=p=0 FILE.wav`) so the bulky raw output of both commands stays in the child and only the pass/fail verdict returns.
+- Remember: children cannot see this conversation, so include every path, model file, and flag (e.g. `-ng` for CPU-only) explicitly in the task text.

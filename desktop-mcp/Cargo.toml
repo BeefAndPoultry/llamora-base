@@ -1,0 +1,19 @@
+[package]
+name = "desktop-mcp"
+version = "0.1.0"
+edition = "2021"
+description = "MCP daemon bridging MCP clients to KWin window state via session D-Bus (issue #49)"
+license = "AGPL-3.0-only"
+
+[dependencies]
+# `tokio` feature is required: without it zbus falls back to its async-io
+# backend and runs D-Bus method handlers on its own driver thread, where
+# tokio::task::spawn_blocking (used by CallTool) panics with "no reactor
+# running". With it, zbus joins the ambient tokio runtime.
+zbus = { version = "5", features = ["tokio"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "time", "sync", "io-std", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+strip = true

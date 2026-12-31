@@ -1,8 +1,8 @@
 Name:           llamora-base
-Version:        0.2.6
+Version:        0.2.10
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
-License:        MIT
+License:        AGPL-3.0-only
 URL:            https://github.com/BeefAndPoultry/llamora-base
 VCS:            {{{ git_dir_vcs }}}
 Source0:        {{{ git_dir_pack }}}
@@ -26,7 +26,7 @@ Requires:       curl
 Requires:       jq
 Requires:       snapper
 Requires:       grub-btrfs
-Requires:       llama-cpp
+Requires:       llama-cpp >= 1.2.0
 Requires:       ksystemstats
 Requires:       btrfs-assistant
 Requires:       btrfsmaintenance
@@ -118,6 +118,9 @@ Requires:       kaffeine
 Requires:       ImageMagick
 Requires:       ffmpeg
 Requires:       ffmpegthumbs
+Requires:       python3-opencv
+Requires:       python3-numpy
+Requires:       opencv-data
 
 # PDFs
 Requires:       poppler-utils
@@ -150,6 +153,7 @@ Requires:       kde-gtk-config
 Requires:       kdeplasma-addons
 Requires:       kfind
 Requires:       khelpcenter
+Requires:       kde-connect
 Requires:       kio-admin
 Requires:       kjournald
 Requires:       kolourpaint
@@ -164,6 +168,7 @@ Requires:       samba-client
 Requires:       samba-usershares
 Requires:       spectacle
 Requires:       systemd-oomd-defaults
+Requires:       ydotool
 
 # Fonts
 Requires:       default-fonts
@@ -194,6 +199,9 @@ install -D -m 0755 -t %{buildroot}%{_libexecdir}/llamora \
     %{_builddir}/%{name}-%{version}/scripts/*.py
 # Ensure all Python scripts have executable permissions
 chmod 0755 %{buildroot}%{_libexecdir}/llamora/*.py
+# License file (AGPL-3.0-only), installed to the standard licenses dir
+install -D -m 0644 %{_builddir}/%{name}-%{version}/LICENSE \
+    %{buildroot}%{_licensedir}/%{name}/LICENSE
 install -D -m 0644 %{_builddir}/%{name}-%{version}/plugins/ksystemstats-llamacpp/llama-monitor.page \
     %{buildroot}/etc/skel/.local/share/plasma-systemmonitor/llama-monitor.page
 # llama.cpp inference server + its sysconfig, installed by llamora-base
@@ -205,8 +213,8 @@ install -D -m 0644 %{_builddir}/%{name}-%{version}/services/llama-server \
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi.desktop \
     %{buildroot}%{_datadir}/kio/servicemenus/pi.desktop
 # Profile.d environment script for the agentic layer (installed by llamora-base)
-install -D -m 0644 %{_builddir}/%{name}-%{version}/data/agentic.sh \
-    %{buildroot}%{_sysconfdir}/profile.d/agentic.sh
+install -D -m 0644 %{_builddir}/%{name}-%{version}/data/llamora-on-login.sh \
+    %{buildroot}%{_sysconfdir}/profile.d/llamora-on-login.sh
 # pi-config-sync autostart entry; runs at KDE session login (installed by llamora-base)
 install -D -m 0644 %{_builddir}/%{name}-%{version}/data/pi-config-sync.desktop \
     %{buildroot}%{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
@@ -263,7 +271,11 @@ if ! %{_libexecdir}/llamora/llamora-postinstall.sh; then
     exit "$status"
 fi
 
+%posttrans
+# TODO: can't run dnf here, but if we have cross-dep stuff it can go here
+
 %files
+%license %{_licensedir}/%{name}/LICENSE
 %dir %{_libexecdir}/llamora
 %{_libexecdir}/llamora/*.sh
 %{_libexecdir}/llamora/*.py
@@ -273,7 +285,7 @@ fi
 %{_sysconfdir}/systemd/system/llama-server.service
 %{_sysconfdir}/sysconfig/llama-server
 %{_datadir}/kio/servicemenus/pi.desktop
-%{_sysconfdir}/profile.d/agentic.sh
+%{_sysconfdir}/profile.d/llamora-on-login.sh
 %{_sysconfdir}/xdg/autostart/pi-config-sync.desktop
 %{_datadir}/plasma/shells/org.kde.plasma.desktop/contents/updates/llamora-add-pi-widget.js
 %{_datadir}/kwin-scripts/kwin-bridge/README.md
@@ -286,6 +298,43 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Wed Dec 30 2026 - 0.2.10
+- New llamora-notify pi extension: desktop notification + terminal
+  progress bar (ConEmu OSC 9;4) when the agent settles; per-user config
+  at ~/.pi/agent/llamora-notify.json. Packaged and auto-synced to every
+  user by pi-config-sync
+- Improvements to llamora-delegate pi extension
+- New opencv-video-scan skill (fast CPU frame scanning with OpenCV);
+  add python3-opencv, python3-numpy, opencv-data Requires
+- Add kde-connect and ydotool Requires
+- llamora-postinstall: flip ShowInHistory to true for the
+  [Applications][@other] section of /etc/xdg/plasmanotifyrc so
+  notifications from applications without their own configuration
+  appear in the notification history by default
+- pi-config-sync: merge the existing settings.json under the generated
+  config instead of overwriting it, so keys pi maintains at runtime
+  (e.g. lastChangelogVersion) survive an update
+- ksystemstats-llamacpp: query /slots and /metrics with autoload=false
+  so polling never triggers --models-autoload for an unloaded GGUF
+
+* Mon Dec 28 2026 - 0.2.9
+- Combine the pi agent launch modes into a single pi.desktop using
+  Desktop Actions (read-only, sudo, sudo-read-only)
+- pi-config-sync: remove the legacy delegate.ts / delegate/ extension
+  artifacts older versions left in ~/.pi/agent/extensions (the extension
+  is now llamora-delegate)
+
+* Sun Dec 27 2026 - 0.2.8
+- Improvements to delegate extension for pi
+- pi commands for delegate
+
+* Thu Dec 24 2026 - 0.2.7
+- Move the generated models.ini to /var/lib/llamora/models.ini,
+  a plain root-owned world-readable location
+- Rename the profile.d environment script to llamora-on-login.sh
+  (agentic.sh -> /etc/profile.d/llamora-on-login.sh)
+- Clean Up Cached Models shortcut to free up disk space
+
 * Wed Dec 23 2026 - 0.2.6
 - Package the delegate pi extension
 - APPEND_SYSTEM.md: podman sandboxing guidance

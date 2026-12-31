@@ -98,11 +98,8 @@ render_launcher() {
 # write_desktop <file> <executable?> <contents-string>
 write_desktop() {
     local file="$1" exec_mode="$2" contents="$3"
-    # Never clobber an existing, intentionally different launcher.
-    if [ -e "${file}" ]; then
-        echo "create-shortcuts: ${file} already exists; skipping." >&2
-        return 0
-    fi
+    # These are generated artifacts: always (re)write them so every run
+    # converges on the canonical contents and mode bits.
     render "${contents}" > "${file}"
     if [ "${exec_mode}" = "yes" ]; then
         chmod 0755 "${file}"
@@ -121,54 +118,54 @@ fi
 # llama.cpp web UI (mirrors the pre-existing root/etc/skel/Desktop entry).
 write_desktop "${DEST}/llama-cpp-webui.desktop" "${EXEC_MODE}" "$(render_launcher "http://127.0.0.1:9931" "Llamora Web UI" "web-browser" "Open the local llama.cpp inference server web UI" "Network;WebBrowser;")"
 
-# pi (the coding agent).
-write_desktop "${DEST}/pi.desktop" "${EXEC_MODE}" '[Desktop Entry]
+# pi (the coding agent) and its modes, combined into a single .desktop file.
+# The default Exec runs plain pi; the read-only and admin variants are exposed
+# as Desktop Actions, which KDE launchers offer as a menu and the application
+# menu shows as a submenu (per the freedesktop Desktop Entry spec).
+IFS= read -r -d '' PI_READONLY_EXEC <<'EOF' || true
+sh -c 'mkdir -p "$HOME/.pi" && install -d -m 700 "$HOME/.ssh" "$HOME/.gnupg" && exec bwrap --ro-bind / / --bind "$HOME/.pi" "$HOME/.pi" --tmpfs "$HOME/.ssh" --tmpfs "$HOME/.gnupg" --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent pi --exclude-tools write,edit'
+EOF
+PI_READONLY_EXEC="${PI_READONLY_EXEC%$'\n'}"
+
+IFS= read -r -d '' PI_SUDO_READONLY_EXEC <<'EOF' || true
+sudo sh -c 'mkdir -p "/root/.pi" && exec bwrap --ro-bind / / --bind "/root/.pi" "/root/.pi" --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent pi --exclude-tools write,edit'
+EOF
+PI_SUDO_READONLY_EXEC="${PI_SUDO_READONLY_EXEC%$'\n'}"
+
+write_desktop "${DEST}/pi.desktop" "${EXEC_MODE}" "[Desktop Entry]
 Type=Application
 Name=pi
 Comment=Run the pi coding agent
 Icon=utilities-terminal
 Exec=pi
 Terminal=true
-Categories=Development;Utility;'
+Categories=Development;Utility;
+Actions=read-only;sudo;sudo-read-only;
 
-# pi (read-only).
-IFS= read -r -d '' EXEC_CMD <<'EOF' || true
-sh -c 'mkdir -p "$HOME/.pi" && install -d -m 700 "$HOME/.ssh" "$HOME/.gnupg" && exec bwrap --ro-bind / / --bind "$HOME/.pi" "$HOME/.pi" --tmpfs "$HOME/.ssh" --tmpfs "$HOME/.gnupg" --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent pi --exclude-tools write,edit'
-EOF
-EXEC_CMD="${EXEC_CMD%$'\n'}"
-write_desktop "${DEST}/pi-readonly.desktop" "${EXEC_MODE}" "[Desktop Entry]
-Type=Application
+[Desktop Action read-only]
 Name=pi (Read-Only)
-Comment=Run the pi coding agent in safe read-only mode
 Icon=utilities-terminal
-Exec=${EXEC_CMD}
-Terminal=true
-Categories=Development;Utility;"
+Exec=${PI_READONLY_EXEC}
 
-# sudo pi (pi with root privileges).
-write_desktop "${DEST}/sudo-pi.desktop" "${EXEC_MODE}" '[Desktop Entry]
-Type=Application
+[Desktop Action sudo]
 Name=Run pi As Admin
-Comment=Run the pi coding agent with sudo
 Icon=utilities-terminal
 Exec=sudo pi
-Terminal=true
-Categories=System;Utility;'
 
-# pi (root read-only).
-IFS= read -r -d '' EXEC_CMD <<'EOF' || true
-sudo sh -c 'mkdir -p "/root/.pi" && exec bwrap --ro-bind / / --bind "/root/.pi" "/root/.pi" --dev /dev --proc /proc --tmpfs /tmp --unshare-pid --die-with-parent pi --exclude-tools write,edit'
-EOF
-EXEC_CMD="${EXEC_CMD%$'\n'}"
-
-write_desktop "${DEST}/pi-sudo-readonly.desktop" "${EXEC_MODE}" "[Desktop Entry]
-Type=Application
+[Desktop Action sudo-read-only]
 Name=pi (Admin Read-Only)
-Comment=Run the pi coding agent with sudo in safe read-only mode
 Icon=utilities-terminal
-Exec=${EXEC_CMD}
-Terminal=true
-Categories=Development;Utility;"
+Exec=${PI_SUDO_READONLY_EXEC}"
+
+# Remove the pre-consolidation separate mode launchers so upgrades do not leave
+# duplicates next to the combined pi.desktop. These files were only ever written
+# by this script, so removing them is safe.
+for legacy in pi-readonly sudo-pi pi-sudo-readonly; do
+    if [ -e "${DEST}/${legacy}.desktop" ]; then
+        rm -f "${DEST}/${legacy}.desktop"
+        echo "create-shortcuts: removed legacy ${legacy}.desktop (merged into pi.desktop)." >&2
+    fi
+done
 
 # The API key text file (opens /etc/llama-cpp/apikey in the file manager).
 write_desktop "${DEST}/llama-cpp-apikey.desktop" "${EXEC_MODE}" "$(render_launcher "file://${API_KEY_FILE}" "LLM API Key" "text-plain" "Open the local llama.cpp inference server API key file" "Utility;")"
@@ -228,6 +225,18 @@ Name=Unload LLM (Free VRAM)
 Comment=Unload the LLM model from memory to free up VRAM for games or other GPU applications
 Icon=process-stop
 Exec=python3 /usr/libexec/llamora/unload-llm.py
+Terminal=true
+TerminalOptions=\s--noclose
+Categories=System;Utility;'
+
+# Delete cached models no longer referenced by the active preset (default is a
+# dry run; the shortcut passes --apply so the terminal shows what is deleted).
+write_desktop "${DEST}/cleanup-cached-models.desktop" "${EXEC_MODE}" '[Desktop Entry]
+Type=Application
+Name=Clean Up Cached Models
+Comment=Delete cached LLM models that are no longer in use
+Icon=user-trash
+Exec=python3 /usr/libexec/llamora/cleanup-models.py --apply
 Terminal=true
 TerminalOptions=\s--noclose
 Categories=System;Utility;'

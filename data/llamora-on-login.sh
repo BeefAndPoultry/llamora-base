@@ -5,7 +5,7 @@
 # per-user config. Read from the same sources pi-config-sync.py uses:
 #   /etc/sysconfig/llama-server   -> host, port
 #   /etc/llama-cpp/apikey         -> world-readable API key
-#   /var/lib/llama-cpp/models.ini -> the active preset's max context size
+#   /var/lib/llamora/models.ini -> the active preset's max context size
 #
 # Degrades to safe defaults if any file is missing so login never fails.
 
@@ -29,9 +29,9 @@ fi
 # The first non-"*" section header names the chosen preset; its ctx-size is the
 # window. Fall back to 65536 when the file is absent or unparsable.
 LLAMA_MAX_CTX_SIZE=65536
-if [ -r /var/lib/llama-cpp/models.ini ]; then
-    _ini=$(mktemp) && cp /var/lib/llama-cpp/models.ini "$_ini" 2>/dev/null \
-        || _ini=/var/lib/llama-cpp/models.ini
+if [ -r /var/lib/llamora/models.ini ]; then
+    _ini=$(mktemp) && cp /var/lib/llamora/models.ini "$_ini" 2>/dev/null \
+        || _ini=/var/lib/llamora/models.ini
     in_active=0
     # Read line-by-line. Stop as soon as we leave the active section so a stray
     # ctx-size later in the file (e.g. inside [*] or an ignored preset) cannot
@@ -69,3 +69,15 @@ if [ -r /var/lib/llama-cpp/models.ini ]; then
     rm -f "$_ini"
 fi
 export LLAMA_MAX_CTX_SIZE
+
+# Refresh this user's pi agent config (auth, models, settings) from the live
+# server state. Guarded so sourcing the script again (another login shell) in
+# the same session doesn't re-run it.
+#_done_marker="${XDG_RUNTIME_DIR:-/tmp}/.llamora-on-login-${USER}"
+#if [ ! -e "$_done_marker" ]; then
+#    touch "$_done_marker"
+#    if [ -x /usr/libexec/llamora/pi-config-sync.py ]; then
+#        /usr/libexec/llamora/pi-config-sync.py >/dev/null 2>&1 || true
+#    fi
+#    pi update --extensions
+#fi

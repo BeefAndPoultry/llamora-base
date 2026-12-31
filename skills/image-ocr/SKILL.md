@@ -1,6 +1,6 @@
 ---
 name: image-ocr
-description: "Use when extracting text from image files with tesseract OCR (screenshots, photos, scans). Preprocessing, PSM modes, multi-image batch, confidence output."
+description: "Extract text from image files (screenshots, photos, scans) with tesseract OCR, including preprocessing, batching, and confidence output."
 ---
 
 # Image OCR with Tesseract
@@ -47,6 +47,10 @@ magick in.png -colorspace Gray -normalize pre.png
 
 # Last resort for stubborn photos: hard binarization
 magick in.png -colorspace Gray -threshold 50% pre.png
+
+# Dark-theme screenshots (light text on dark bg): plain -negate alone often
+# yields zero words; invert + normalize + upscale together works:
+magick in.png -colorspace Gray -negate -normalize -resize 200% pre.png
 ```
 
 ## Multiple images / batch
@@ -76,7 +80,19 @@ TSV columns: `level page_num block_num par_num line_num word_num left top width 
 ```bash
 # Words OCR'd with confidence < 80 (review candidates)
 awk -F'\t' '$1==5 && $11!=-1 && $11<80 {print $11": "$12}' out.tsv
+
+# Mean confidence, to A/B-test preprocessing variants
+awk -F'\t' '$1==5 && $11>=0 {s+=$11; n++} END {printf "%.1f over %d words\n", s/n, n}' out.tsv
 ```
+
+## Delegating OCR Work
+
+Use the `delegate` tool to keep bulky OCR output and preprocessing experiments out of the main context — the child returns only its final response:
+
+- **Batch OCR**: one delegate call with an array of tasks, one task per image (or per `images.txt` list-file page group), running `tesseract "$f" "${f%.*}" -l eng` per task; all results come back together.
+- **Preprocessing A/B trials**: delegate experiments comparing `-normalize`, `-threshold 50%`, dark-theme `-negate -normalize -resize` variants, scoring each with the mean-confidence awk one-liner over `out.tsv` so only the winner's numbers land in the main session.
+- **Survey which images contain text**: a `read_only: true` child can run tesseract on every image in a folder and report which produce empty/low-confidence output — nothing in the image tree gets modified.
+- **Pass absolute paths**: children can't see the parent conversation, so include the full image paths and where to write `.txt`/`.tsv` output in each task's text.
 
 ## Notes
 

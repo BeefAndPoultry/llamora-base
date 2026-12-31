@@ -1,6 +1,6 @@
 ---
 name: pdf-utilities
-description: Inspect, extract text and images, OCR scanned pages, rasterize pages, merge, split, rotate, linearize, decrypt, and inspect metadata of PDF files using Poppler (pdfinfo, pdftotext, pdftoppm, pdfimages), qpdf, OCRmyPDF, and Tesseract on Fedora.
+description: Inspect, extract, OCR, rasterize, merge, split, rotate, decrypt, and inspect metadata of PDF files with Poppler, qpdf, and OCRmyPDF.
 ---
 
 # PDF Utilities (Poppler, qpdf & OCRmyPDF)
@@ -128,3 +128,12 @@ qpdf --linearize input.pdf web_ready.pdf
 3. **Detect scanned PDFs before extracting text:** If `pdftotext` returns empty or near-empty output while `pdfimages -list` shows full-page raster images, run `ocrmypdf --deskew --rotate-pages --sidecar <out.txt> <in.pdf> <out.pdf>` instead of failing.
 4. **Choose the right OCR mode for existing text:** Default `ocrmypdf` fails if pages already contain text; pass `--skip-text` for mixed digital/scanned PDFs, `--redo-ocr` to replace garbled OCR layers cleanly, and `--force-ocr` only as a last resort since it rasterizes vector text.
 5. **Bound DPI on large page counts:** Test with `-f 1 -l 1` first and keep `-r 150` for previews so high-DPI renders on large documents do not exhaust disk space or memory.
+
+## Delegating Work
+
+Use the `delegate` tool to keep bulky PDF output and long-running OCR/rendering jobs out of the main session's context. Pass all needed paths in the task text — children cannot see this conversation.
+
+- **Batch OCR or inspection over many PDFs:** send an array of tasks, one per file (e.g. `ocrmypdf --deskew --rotate-pages --sidecar <dir>/<name>.txt <file> <dir>/<name>.pdf`), and have the child return just the sidecar text path plus a one-line summary instead of the full OCR dump.
+- **Read-only inspection of large PDFs:** use a task with `read_only: true` to run `pdfinfo`, `qpdf --check`, `pdffonts`, and `pdfimages -list` on big documents and report page counts, encryption, and font/image findings without any risk of modifying files.
+- **Page extraction as a batch:** delegate `qpdf --pages . <range> -- <out>.pdf` and `pdftotext -f N -l M` pulls to a child so the extracted pages/text stay on disk or in the child's context, with only the result paths coming back.
+- **Long renders:** delegate high-DPI `pdftoppm -r 300` jobs across many documents; children can chunk the work and report output file lists instead of streaming page-by-page output into the main session.

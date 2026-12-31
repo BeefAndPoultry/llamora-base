@@ -260,13 +260,19 @@ void LlamaPlugin::loadServerConfig()
         .arg(m_apiKey.isEmpty() ? QStringLiteral("none") : QStringLiteral("set")));
 }
 
-QNetworkRequest LlamaPlugin::makeRequest(const QString &path, const QString &modelId) const
+QNetworkRequest LlamaPlugin::makeRequest(const QString &path, const QString &modelId, bool noAutoload) const
 {
     QUrl url = m_baseUrl;
     url.setPath(path);
-    if (!modelId.isEmpty()) {
+    if (!modelId.isEmpty() || noAutoload) {
         QUrlQuery query;
-        query.addQueryItem(QStringLiteral("model"), modelId);
+        if (!modelId.isEmpty()) {
+            query.addQueryItem(QStringLiteral("model"), modelId);
+        }
+        if (noAutoload) {
+            // Never trigger --models-autoload for an unloaded GGUF.
+            query.addQueryItem(QStringLiteral("autoload"), QStringLiteral("false"));
+        }
         url.setQuery(query);
     }
 
@@ -404,7 +410,7 @@ void LlamaPlugin::fetchSlots(const QString &modelId)
     }
 
     // Uses the persistent m_nam member (see update above).
-    QNetworkReply *reply = m_nam.get(makeRequest(QStringLiteral("/slots"), modelId));
+    QNetworkReply *reply = m_nam.get(makeRequest(QStringLiteral("/slots"), modelId, true));
     debugLog(QString("Fetching /slots for %1").arg(modelId));
     connect(reply, &QNetworkReply::finished, this, [this, reply, modelId]() {
         reply->deleteLater();
@@ -491,7 +497,7 @@ void LlamaPlugin::fetchMetrics(const QString &modelId)
     }
 
     // Uses the persistent m_nam member (see update above).
-    QNetworkReply *reply = m_nam.get(makeRequest(QStringLiteral("/metrics"), modelId));
+    QNetworkReply *reply = m_nam.get(makeRequest(QStringLiteral("/metrics"), modelId, true));
     debugLog(QString("Fetching /metrics for %1").arg(modelId));
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
