@@ -1,4 +1,4 @@
-// KWin bridge for Llamora (issue #49, Phase 1 — KWin side only).
+// KWin bridge for Llamora (issue #4, Phase 1 — KWin side only).
 //
 // Runs inside the KWin scripting environment. It serialises window state via
 // the `workspace` API and pushes snapshots to the desktop-mcp Rust daemon over
@@ -6,13 +6,13 @@
 //
 // NOTE: this script is inert until two things are true:
 //   1. it is installed + enabled (see /usr/local/libexec/install-kwin-bridge.sh), and
-//   2. the desktop-mcp daemon owns the org.fedora.Agentic.KWin D-Bus service.
+//   2. the desktop-mcp daemon owns the org.llamora.Agentic.KWin D-Bus service.
 // Until the daemon exists every callDBus() is wrapped in try/catch below so a
 // missing peer merely logs to stderr instead of spamming KWin's log every 100 ms.
 
-const DBUS_SERVICE = "org.fedora.Agentic.KWin";
-const DBUS_PATH = "/org/fedora/Agentic/KWin";
-const DBUS_IFACE = "org.fedora.Agentic.KWin";
+const DBUS_SERVICE = "org.llamora.Agentic.KWin";
+const DBUS_PATH = "/org/llamora/Agentic/KWin";
+const DBUS_IFACE = "org.llamora.Agentic.KWin";
 
 function serializeWindow(win) {
     if (!win) return null;
@@ -139,7 +139,7 @@ function executeAction(actionJson) {
 }
 
 // --- Daemon-presence probe --------------------------------------------------
-// desktop-mcp only owns org.fedora.Agentic.KWin while it runs (it is a
+// desktop-mcp only owns org.llamora.Agentic.KWin while it runs (it is a
 // per-session stdio MCP server, not a system service). KWin's callDBus logs a
 // qWarning for EVERY failed async D-Bus call, so unconditionally polling
 // GetCommand would flood the journal whenever the daemon is absent. Instead we
