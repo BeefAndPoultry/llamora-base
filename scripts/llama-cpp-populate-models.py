@@ -597,9 +597,12 @@ add_model_tier({
     "min_space": 100,
     "min_score": 10000,
     "tiers": [
-        {"min_ram_gb": 60, "min_vram_gb": 30,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000,},
+        {"min_ram_gb": 60, "min_vram_gb": 40,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000, "parallel": 3,},
+        {"min_ram_gb": 44, "min_vram_gb": 40,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 4000, "parallel": 3,},
+
+        {"min_ram_gb": 60, "min_vram_gb": 30,   "ctx-size": 153600, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 8000, "parallel": 2,},
         # 44 GB RAM / 30 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
-        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 4000,},
+        {"min_ram_gb": 44, "min_vram_gb": 30,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 4000, "parallel": 2,},
         # 31 GB RAM / 22 GB VRAM - unquantized KV, deepest ctx (Q4_K_M)
         {"min_ram_gb": 31, "min_vram_gb": 22,   "ctx-size": 131072, "moe-cache-cpu-share": 0, "no-mmproj-offload": False, "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 3000,},
         # 31 GB RAM / 15 GB VRAM - Q8 KV offload to CPU
@@ -607,7 +610,7 @@ add_model_tier({
         # 31 GB RAM / 11.5 GB VRAM - Q8 KV offload to CPU
         {"min_ram_gb": 31, "min_vram_gb": 11.5, "ctx-size": 79872,},
         # 30 GB RAM / 7.5 GB VRAM - UD-Q3_K_XL (120 GB disk)
-        {"min_vram_gb": 7.5, "hf-file": "UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf", "ctx-size": 65536, "moe-cache-cpu-share": 0.8},
+        {"min_vram_gb": 7.5, "hf-file": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", "ctx-size": 65536, "moe-cache-cpu-share": 0.8},
     ],
 })
 
@@ -661,13 +664,13 @@ add_model_tier({
     "ctx-size": 65536,
     "tiers": [
         #{"min_ram_gb": 11, "min_vram_gb": 5.5, "min_space": 70, "hf-file": "LFM3-1.7B-Q6_K.gguf", "cache-type-k": "f16", "cache-type-v": "f16", "cache-ram": 1600},
-        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "cache-ram": 4000, "cache-type-k": "f16", "cache-type-v": "f16"}, # GTX 970, llama-fit-params says 2099 MB
+        {"min_ram_gb": 15, "min_vram_gb": 3.5,  "cache-ram": 3000, "cache-type-k": "f16", "cache-type-v": "f16"}, # GTX 970, llama-fit-params says 2099 MB
 
-        {"min_ram_gb": 15, "min_vram_gb": 2.7,  "cache-ram": 4000}, # 1060 3GB, 780. llama-fit-params says 1736 MB
+        {"min_ram_gb": 15, "min_vram_gb": 2.7,  "cache-ram": 3000}, # 1060 3GB, 780. llama-fit-params says 1736 MB
         {"min_ram_gb": 11, "min_vram_gb": 2.7,  "cache-ram": 2000},
         {"min_ram_gb": 7,  "min_vram_gb": 2.7,  "cache-ram": 900},
 
-        {"min_ram_gb": 15, "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 4000, "reasoning-budget": 1000}, # llama-fit-params says 1275 MB
+        {"min_ram_gb": 15, "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 3000, "reasoning-budget": 1000}, # llama-fit-params says 1275 MB
         {"min_ram_gb": 11, "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 2000, "reasoning-budget": 1000},
         {"min_ram_gb": 7,  "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 900, "reasoning-budget": 1000}, # sized for 2 full contexts (413 MB each)
         {"min_ram_gb": 0,  "min_vram_gb": 0,    "ctx-size": 32768, "ubatch-size": 128, "cache-ram": 600, "reasoning-budget": 1000},
