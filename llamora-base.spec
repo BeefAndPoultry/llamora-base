@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.10
+Version:        0.2.11
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        AGPL-3.0-only
@@ -298,6 +298,9 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Thu Dec 31 2026 - 0.2.11
+- Tweaked some branding stuff
+
 * Wed Dec 30 2026 - 0.2.10
 - New llamora-notify pi extension: desktop notification + terminal
   progress bar (ConEmu OSC 9;4) when the agent settles; per-user config
