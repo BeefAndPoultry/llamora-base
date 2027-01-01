@@ -9,7 +9,7 @@ trust the **code** and update this file.
 ## What this project is
 
 `llamora-base` is the **RPM metapackage + runtime stack** for
-[Llamora](https://github.com/BeefAndPoultry/llamora) (a KIWI NG-built Fedora
+[Llamora](https://github.com/BeefAndPoultry/llamora) (a KIWI NG-built, Fedora-based
 live ISO). The Llamora ISO ships a *dummy* `llamora-base` RPM (version 0.0.1,
 no files, no scripts — built from `dummy.spec` in the llamora repo) purely so
 the first `dnf upgrade` replaces it with the **real** RPM from the Copr repo
@@ -21,7 +21,7 @@ packaged by this RPM:
 - the `llama-server` systemd unit and its sysconfig,
 - the launcher, model-populate, pi-config-sync and API-key scripts,
 - the `ksystemstats` native sensor plugin for plasma-systemmonitor,
-- the KWin MCP bridge script (`kwin-bridge`, issue #49),
+- the KWin MCP bridge script (`kwin-bridge`, issue #4),
 - desktop/service-menu entries and the profile.d environment.
 
 The package is a **metapackage in the strict sense**: it pulls in a large list
@@ -44,7 +44,8 @@ gets the complete desktop, while the ISO itself stays small.
 │   ├── llamora-firstinstall.sh # One-time setup (snapper, zswap, shortcuts)
 │   ├── llamora-update.sh      # Per-upgrade hook (restart server, re-sync pi configs)
 │   ├── llama-cpp-launcher.sh  # exec llama-server with models preset + optional API key
-│   ├── llama-cpp-populate-models.py  # RAM/VRAM tier detection -> models.ini
+│   ├── llama-cpp-populate-models.py  # RAM/VRAM/score tier detection -> models.ini
+│   ├── quick-bench.py         # zero-weight Tiny-LLM GGUF + llama-bench -> speed score
 │   ├── pi-config-sync.py      # Writes ~/.pi/agent/{auth,models,settings}.json
 │   ├── generate_key.py        # 8-word API key generator (secrets.SystemRandom)
 │   ├── create-shortcuts.sh    # Writes the desktop shortcuts (idempotent, always overwrites
@@ -56,7 +57,7 @@ gets the complete desktop, while the ISO itself stays small.
 │   └── llama-server           # -> /etc/sysconfig/llama-server (LLAMA_HOST/PORT/PRESET/ARGS)
 ├── plugins/
 │   ├── ksystemstats-llamacpp/ # C++/Qt6/KF6 ksystemstats plugin (+ its own AGENTS.md)
-│   └── kwin-bridge/           # KWin/Script package (issue #49, Phase 1 — KWin side only)
+│   └── kwin-bridge/           # KWin/Script package (issue #4, Phase 1 — KWin side only)
 └── .github/workflows/
     └── copr.yml               # CI: builds the full RPM via build-and-install.sh; submits to
                                 #    Copr only when the COPR_CONFIG secret is set
@@ -243,9 +244,22 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
 
 ### Model selection — `llama-cpp-populate-models.py`
 
-- Detects RAM (`/proc/meminfo`), free space, and VRAM (`eglinfo` "Total
-  available memory" heuristic, `nvidia-smi`, sysfs) to pick a **model tier**
-  from a registry (e.g. tiel-35b IQ4_XS/IQ3_XXS, MiniCPM5-15B, lfm3-1.7b).
+- Detects RAM (`/proc/meminfo`), free space, and the GPU by running the sibling
+  `quick-bench.py` (writes a zero-weight Tiny-LLM-shaped GGUF, runs
+  `llama-bench`, prints a throughput **score**). GPU name and total VRAM come
+  from llama-bench's output (JSON `gpu_info`; `Total VRAM: N MiB` on stderr).
+  Picks a **model tier** from a registry (e.g. tiel-35b IQ4_XS/IQ3_XXS,
+  MiniCPM5-15B, lfm3-1.7b).
+- **Benchmark caching**: the result (`gpu_ids`, `gpu_name`, `vram_gb`, `score`)
+  is cached in `/var/lib/llamora/gpu-bench-cache.json`, keyed on the GPU's PCI
+  vendor:device IDs read from sysfs (free, no tools — the GPU *name* itself is
+  only reported by llama-bench). The benchmark is only re-run when the IDs
+  change, so a machine near a `min_score` cutoff never flip-flops between boots.
+- Tiers/presets may declare `min_score` (quick-bench score); presets whose
+  `min_score` exceeds the measured score are skipped, keeping unbearably slow
+  machines off presets they can't run well. If the benchmark can't run, VRAM
+  falls back to 0 GiB and score to unknown (only no-gpu tiers / presets
+  without `min_score` are considered).
 - Writes `/var/lib/llamora/models.ini` (the preset llama-server loads);
   skips the write when the chosen tier is already cached or space is short.
 - Best-effort `chattr +C -c` on the model cache dir (`/var/cache/private/llama-server`)
@@ -256,7 +270,8 @@ ksystemstats plugin (issue #41) and plasma-systemmonitor.
 - Honours `/etc/llamora/models-override.conf` (`mem_gb`, `vram_gb`,
   `disk_gb`, `write=false` to protect a hand-tuned models.ini).
   Command-line flags (`--mem-gb` etc.) still take precedence when run
-  manually.
+  manually. A pinned `vram_gb` (flag or override) skips the quick-bench run
+  entirely (score unknown → `min_score` presets are skipped).
 
 ### pi agent configuration — `pi-config-sync.py`
 
@@ -334,15 +349,15 @@ for users to copy into their own systemmonitor layout.
 
 ### KWin bridge — `plugins/kwin-bridge/`
 
-The installable KWin/Script half of the KWin MCP Server (issue #49, Phase 1 —
+The installable KWin/Script half of the KWin MCP Server (issue #4, Phase 1 —
 KWin side only). Serialises window state via KWin's `workspace` API and polls
-the D-Bus service `org.fedora.Agentic.KWin` for queued window actions; every
+the D-Bus service `org.llamora.Agentic.KWin` for queued window actions; every
 D-Bus call is wrapped in `try/catch` so the bridge is inert until the Rust
 daemon half exists. Installed to `/usr/share/kwin-scripts/kwin-bridge/` but
 **opt-in only** — users enable it with
 `/usr/libexec/llamora/install-kwin-bridge.sh` (degrades gracefully when KDE
 tooling is missing). The Rust daemon, its RPM/systemd packaging, and the
-polling-vs-event-driven decision remain open per issue #49.
+polling-vs-event-driven decision remain open per issue #4.
 
 ## CI — `.github/workflows/copr.yml`
 
