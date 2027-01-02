@@ -38,7 +38,31 @@ if [ -s /etc/llama-cpp/apikey ]; then
     LLAMA_ARGS="${LLAMA_ARGS} --api-key-file /etc/llama-cpp/apikey"
 fi
 
+# Detect legacy Intel iGPU and apply Vulkan stability workarounds.
+if command -v vulkaninfo >/dev/null 2>&1; then
+    GPU_INFO=$(vulkaninfo --summary 2>/dev/null | grep "deviceName")
+else
+    GPU_INFO=$(lspci | grep -iE "vga|3d|display")
+fi
+
+# Match legacy Intel UHD / HD Graphics, explicitly ignoring Arc and Iris Xe
+if echo "$GPU_INFO" | grep -qiE "Intel\(R\) (UHD|HD) Graphics"; then
+    echo "Legacy Intel iGPU detected. Applying Vulkan stability workarounds..."
+    
+    export GGML_VK_DISABLE_ASYNC=1
+    export GGML_VK_DISABLE_COOPMAT=1
+    export GGML_VK_DISABLE_COOPMAT2=1
+    export GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1
+    export GGML_VK_DISABLE_BFLOAT16=1
+    export GGML_VK_DISABLE_GRAPH_OPTIMIZE=1
+    export GGML_VK_DISABLE_MMVQ=1
+    export GGML_VK_PREFER_HOST_MEMORY=1
+    export GGML_VK_SERIALIZE_SUBMISSIONS=1
+    export LLAMA_ARG_FLASH_ATTN=off
+fi
+
 echo "llama-cpp-launcher: starting llama-server"
+
 exec /usr/bin/llama-server \
     --models-preset "${LLAMA_PRESET:-$MODELS_INI}" \
     --host "${LLAMA_HOST:-127.0.0.1}" \

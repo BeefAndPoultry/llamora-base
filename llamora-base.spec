@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.12
+Version:        0.2.13
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        AGPL-3.0-only
@@ -56,6 +56,9 @@ Requires:       mt7xxx-firmware
 Requires:       nxpwireless-firmware
 Requires:       realtek-firmware
 Requires:       tiwilink-firmware
+Requires:       tuned
+Requires:       tuned-ppd
+Requires:       thermald
 
 Requires:       qcom-wwan-firmware
 Requires:       intel-audio-firmware
@@ -298,6 +301,9 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Fri Jan 01 2027 - 0.2.13
+- Fixes for llama.cpp crashes on Intel UHD
+
 * Thu Dec 31 2026 - 0.2.12
 - Smarter VRAM detection and MoE cache sizing
 
