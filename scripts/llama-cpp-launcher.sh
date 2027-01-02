@@ -49,15 +49,15 @@ fi
 if echo "$GPU_INFO" | grep -qiE "Intel\(R\) (UHD|HD) Graphics"; then
     echo "Legacy Intel iGPU detected. Applying Vulkan stability workarounds..."
     
-    export GGML_VK_DISABLE_ASYNC=1
-    export GGML_VK_DISABLE_COOPMAT=1
-    export GGML_VK_DISABLE_COOPMAT2=1
-    export GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1
-    export GGML_VK_DISABLE_BFLOAT16=1
-    export GGML_VK_DISABLE_GRAPH_OPTIMIZE=1
-    export GGML_VK_DISABLE_MMVQ=1
-    export GGML_VK_PREFER_HOST_MEMORY=1
-    export GGML_VK_SERIALIZE_SUBMISSIONS=1
+    #export GGML_VK_DISABLE_ASYNC=1
+    #export GGML_VK_DISABLE_COOPMAT=1
+    #export GGML_VK_DISABLE_COOPMAT2=1
+    #export GGML_VK_DISABLE_INTEGER_DOT_PRODUCT=1
+    #export GGML_VK_DISABLE_BFLOAT16=1
+    #export GGML_VK_DISABLE_GRAPH_OPTIMIZE=1
+    #export GGML_VK_DISABLE_MMVQ=1
+    #export GGML_VK_PREFER_HOST_MEMORY=1
+    #export GGML_VK_SERIALIZE_SUBMISSIONS=1
     export LLAMA_ARG_FLASH_ATTN=off
 fi
 

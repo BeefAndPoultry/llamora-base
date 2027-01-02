@@ -260,6 +260,21 @@ def run_bench(llama_bench: str, model: Path, pp: int, tg: int, reps: int):
     parsed. llama-bench's JSON goes to stdout (captured, echoed, and scored);
     its log messages go to stderr and stream through untouched.
     """
+    # First, list available devices to ensure GPU/CPU is detected properly
+    print("checking available devices...")
+    sys.stdout.flush()
+    try:
+        devices_proc = subprocess.run(
+            [llama_bench, "--list-devices"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        if devices_proc.returncode == 0 and devices_proc.stdout:
+            print(devices_proc.stdout, end="")
+    except OSError as exc:
+        print(f"warning: failed to run llama-bench --list-devices: {exc}", file=sys.stderr)
+
     cmd = [llama_bench, "-m", str(model), "-p", str(pp), "-n", str(tg),
            "-r", str(reps), "-o", "json"]
     print(f"running: {' '.join(cmd)}")
@@ -286,7 +301,7 @@ def main(argv=None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "-o", "--output", default="tiny-llm-dummy.IQ4_XS.gguf",
+        "-o", "--output", default="/tmp/tiny-llm-dummy.IQ4_XS.gguf",
         help="output GGUF path (default: %(default)s)",
     )
     parser.add_argument(

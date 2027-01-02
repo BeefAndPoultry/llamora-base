@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.13
+Version:        0.2.14
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        AGPL-3.0-only
@@ -301,6 +301,9 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Fri Jan 01 2027 - 0.2.14
+- Tweaking Intel iGPU stuff
+
 * Fri Jan 01 2027 - 0.2.13
 - Fixes for llama.cpp crashes on Intel UHD
 

@@ -263,14 +263,31 @@ def save_bench_cache(gpu_ids, gpu_name, vram_gb, score):
         print(f"Warning: could not write {BENCH_CACHE}: {exc}", file=sys.stderr)
 
 
+def _parse_vram_from_devices_output(output, gpu_name):
+    """Parse VRAM in GiB from quick-bench's --list-devices output.
+
+    Parses the "Available devices:" output format:
+        Available devices:
+          CUDA0: NVIDIA GeForce RTX 2080 (7792 MiB, 605 MiB free)
+
+    Returns total VRAM in GiB for the matched GPU, or 0.0 if not found.
+    """
+    for line in output.splitlines():
+        m = re.search(r"^\s+\S+:\s+(.+?)\s+\((\d+)\s+MiB,\s*\d+\s+MiB\s+free\)",
+                      line)
+        if m and m.group(1).strip() == gpu_name:
+            return int(m.group(2)) / 1024.0
+    return 0.0
+
+
 def run_quick_bench():
     """Run quick-bench.py; return (gpu_name, vram_gb, score).
 
     Parsing sources (see quick-bench.py's output contract):
     * GPU name -- the ``gpu_info`` field of the llama-bench JSON on stdout
       (fallback: llama-bench's "Device N: <name>," log line on stderr);
-    * VRAM -- llama-bench's "Total VRAM: <N> MiB" line on stderr (absent on
-      CPU-only runs, which means 0 GiB);
+    * VRAM -- parsed from quick-bench's ``--list-devices`` output (printed to
+      stdout before the benchmark);
     * score -- the number quick-bench prints after its final
       "score (average of N avg_ts values):" line.
 
@@ -301,9 +318,10 @@ def run_quick_bench():
     elif (m := re.search(r"Device \d+: ([^,]+),", proc.stderr)):
         gpu_name = m.group(1).strip()
 
+    # VRAM comes from quick-bench's --list-devices output (printed to stdout)
     vram_gb = 0.0
-    if (m := re.search(r"Total VRAM: (\d+) MiB", proc.stderr)):
-        vram_gb = int(m.group(1)) / 1024.0
+    if gpu_name is not None:
+        vram_gb = _parse_vram_from_devices_output(proc.stdout, gpu_name)
 
     score = None
     if (m := re.search(
