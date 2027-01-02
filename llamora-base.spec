@@ -1,5 +1,5 @@
 Name:           llamora-base
-Version:        0.2.11
+Version:        0.2.12
 Release:        %autorelease
 Summary:        Base metapackage and setup scripts for Llamora
 License:        AGPL-3.0-only
@@ -26,7 +26,7 @@ Requires:       curl
 Requires:       jq
 Requires:       snapper
 Requires:       grub-btrfs
-Requires:       llama-cpp >= 1.2.0
+Requires:       llama-cpp >= 1.3.0
 Requires:       ksystemstats
 Requires:       btrfs-assistant
 Requires:       btrfsmaintenance
@@ -298,6 +298,9 @@ fi
 /etc/skel/.pi/agent/extensions/
 
 %changelog
+* Thu Dec 31 2026 - 0.2.12
+- Smarter VRAM detection and MoE cache sizing
+
 * Thu Dec 31 2026 - 0.2.11
 - Tweaked some branding stuff
 
